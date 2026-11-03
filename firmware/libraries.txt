@@ -1,0 +1,4 @@
+PubSubClient
+LiquidCrystal I2C
+ESP32Servo
+ArduinoJson

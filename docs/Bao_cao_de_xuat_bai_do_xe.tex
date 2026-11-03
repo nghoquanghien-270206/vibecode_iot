@@ -1,0 +1,736 @@
+% Biên dịch bằng pdfLaTeX hoặc XeLaTeX, tối thiểu hai lượt.
+% Điền thông tin nhóm trong các lệnh ở đầu tệp trước khi nộp.
+\documentclass[12pt,a4paper]{article}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T5]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{tgtermes}
+\else
+  \usepackage{fontspec}
+  \setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,
+    BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\fi
+\usepackage[vietnamese]{babel}
+\usepackage[left=3cm,right=2cm,top=2.3cm,bottom=2.3cm,headheight=18pt]{geometry}
+\usepackage{amsmath,array,tabularx,longtable,booktabs}
+\usepackage[table]{xcolor}
+\usepackage{graphicx,tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{setspace,enumitem,fancyhdr,titlesec,caption,lastpage}
+\usepackage[unicode,hidelinks]{hyperref}
+\usepackage{xurl}
+% THÔNG TIN NHÓM: thay nội dung trong ngoặc nhọn; để trống tên/MSSV để giữ khung.
+\newcommand{\TenTruong}{TRƯỜNG Hihihaha: \rule{8cm}{0.4pt}}
+\newcommand{\TenKhoa}{KHOA: \rule{8cm}{0.4pt}}
+\newcommand{\MaNhom}{\rule{3.2cm}{0.4pt}}
+\newcommand{\LopHocPhan}{\rule{3.2cm}{0.4pt}}
+\newcommand{\SinhVienMot}{}
+\newcommand{\SinhVienHai}{}
+\newcommand{\SinhVienBa}{}
+\newcommand{\MSSVMot}{}
+\newcommand{\MSSVHai}{}
+\newcommand{\MSSVBa}{}
+\definecolor{muc}{HTML}{233B54}
+\definecolor{nhat}{HTML}{EDF1F5}
+\definecolor{xanh}{HTML}{DCEBDF}
+\definecolor{vang}{HTML}{FFF0CC}
+\definecolor{do}{HTML}{F3DADB}
+\definecolor{xam}{HTML}{E5E5E5}
+\setstretch{1.25}
+\setlength{\parindent}{1cm}
+\setlength{\parskip}{3pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.18}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setlist[itemize]{leftmargin=1.5em,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=1.8em,itemsep=2pt,topsep=3pt}
+\titleformat{\section}{\large\bfseries\color{muc}}{\thesection.}{0.55em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection.}{0.55em}{}
+\titlespacing*{\section}{0pt}{14pt}{7pt}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+\captionsetup{font=small,labelfont=bf,skip=7pt}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small Vật lý cho Công nghệ thông tin}
+\fancyhead[R]{\small Báo cáo đề xuất đồ án}
+\fancyfoot[C]{\small Trang \thepage/\pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\hypersetup{pdftitle={Đề xuất hệ thống IoT quản lý bãi đỗ xe},pdfauthor={Nhóm sinh viên},pdfsubject={Vật lý cho Công nghệ thông tin}}
+\newcommand{\ghichu}[1]{\par\noindent\colorbox{nhat}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small #1}}\par\medskip}
+\newcommand{\bangdau}{\rowcolor{nhat}}
+\newcommand{\moc}{\textcolor{muc}{\rule{0.9em}{0.7em}}}
+\begin{document}
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{tikzpicture}[remember picture,overlay]
+\draw[muc,line width=1pt] ($(current page.north west)+(1.65cm,-1.65cm)$) rectangle ($(current page.south east)+(-1.65cm,1.65cm)$);
+\draw[muc,line width=0.35pt] ($(current page.north west)+(1.8cm,-1.8cm)$) rectangle ($(current page.south east)+(-1.8cm,1.8cm)$);
+\end{tikzpicture}
+\centering
+{\normalsize\bfseries \TenTruong\par}
+\vspace{0.3cm}
+{\normalsize \TenKhoa\par}
+\vspace{1cm}
+{\Large\bfseries BÁO CÁO ĐỀ XUẤT ĐỒ ÁN\par}
+\vspace{0.35cm}
+{\large Môn học: \textbf{Vật lý cho Công nghệ thông tin}\par}
+\vspace{0.9cm}
+{\LARGE\bfseries\color{muc} HỆ THỐNG IoT\par QUẢN LÝ BÃI ĐỖ XE\par}
+\vspace{0.35cm}
+{\large\bfseries Tích hợp đặt chỗ trực tuyến\par và giao diện 3D thời gian thực\par}
+\vspace{0.8cm}
+\begin{tabular}{@{}l@{\quad}l@{}}
+\textbf{Giảng viên hướng dẫn:}&Thạc sĩ Lê Quốc Hòa\\[3pt]
+&Thạc sĩ Đặng Hoài Thương\\[8pt]
+\textbf{Mã số nhóm:}&\MaNhom\\[5pt]
+\textbf{Lớp học phần:}&\LopHocPhan
+\end{tabular}
+\vspace{0.75cm}
+\begin{tabular}{|c|p{6.1cm}|p{3.4cm}|}
+\hline\bangdau\textbf{STT}&\centering\textbf{Họ và tên}&\centering\arraybackslash\textbf{Mã số sinh viên}\\\hline
+1&\rule{0pt}{1.05cm}\SinhVienMot&\MSSVMot\\\hline
+2&\rule{0pt}{1.05cm}\SinhVienHai&\MSSVHai\\\hline
+3&\rule{0pt}{1.05cm}\SinhVienBa&\MSSVBa\\\hline
+\end{tabular}
+\vfill
+{\normalsize Tháng 10 năm 2026\par}
+\end{titlepage}
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+
+\section{Thông tin và tổng quan đề tài}
+\subsection{Thông tin sản phẩm}
+\textbf{Tên sản phẩm:} Hệ thống IoT quản lý bãi đỗ xe tích hợp đặt chỗ trực tuyến và giao diện 3D thời gian thực.
+
+\textbf{Nhóm thực hiện:} \MaNhom. Các thành viên được ký hiệu TV1, TV2 và TV3 theo thứ tự trên bìa; thông tin cá nhân sẽ được điền trước khi nộp.
+
+\textbf{Tính chất tài liệu:} Báo cáo đề xuất ý tưởng, thiết kế và kế hoạch. Thông số, kinh phí, tiến độ và chỉ tiêu kiểm thử là dự kiến, chưa phải kết quả nghiệm thu.
+\subsection{Lý do thực hiện}
+Quản lý bãi đỗ xe gồm kiểm tra quyền vào, xác định sức chứa, ghi nhận thời gian, thu phí và xử lý sự cố. Nếu chỉ mở thanh chắn khi quét thẻ, hệ thống có thể ghi nhận sai khi người dùng quét lặp hoặc đổi ý không vào. Người gửi cũng cần biết còn chỗ trước khi đến, còn nhân viên cần theo dõi dữ liệu và điều khiển từ xa.
+
+Nhóm đề xuất mô hình nhỏ kết hợp cảm biến, ESP32 và ứng dụng web. Phần cứng sử dụng mô-đun thông dụng; phần nâng cao tập trung ở quản lý lượt gửi, đặt chỗ và đồng bộ trạng thái trên giao diện 3D. Hướng này phù hợp với ba sinh viên Công nghệ thông tin và hạn chế yêu cầu gia công cơ khí.
+\subsection{Mục tiêu}
+\begin{itemize}
+\item Kiểm soát cổng bằng thẻ, xác nhận xe qua và cập nhật sức chứa.
+\item Theo dõi bốn ô đỗ bằng cảm biến; giám sát, điều khiển qua Internet.
+\item Quản lý đặt chỗ có thời hạn, lượt gửi và phí theo thời gian.
+\item Lưu lịch sử trên đám mây; cảnh báo tại chỗ và gửi email khi có sự cố.
+\item Áp dụng kiến thức vật lý về trường điện từ, cảm biến quang, cảm biến bán dẫn và điều khiển động cơ.
+\end{itemize}
+\subsection{Phạm vi và giới hạn}
+Mô hình web gồm một tầng, bốn ô A1, A2, B1, B2 và một cổng chung; mỗi lần xử lý một xe qua cổng. Chuyển động xe, cảm biến, thẻ và thanh chắn được mô phỏng. Nhóm đang phát triển mô-đun nhận diện biển số dùng YOLO với ảnh hoặc video mẫu tải lên; hai vị trí camera trong thiết kế minh họa góc quan sát xe vào/ra. Phun nước là hiệu ứng mở rộng dự kiến. Nhóm không chế tạo sa bàn, thực nghiệm thiết bị hoặc thực hiện thanh toán ngân hàng thật.
+
+\clearpage
+\section{Cơ sở vật lý và phương án công nghệ}
+\subsection{Các nguyên lý được vận dụng}
+\textbf{Nhận dạng thẻ không tiếp xúc.} Đầu đọc RC522 dùng loại thẻ 13,56 MHz tương thích. Thẻ thụ động nhận năng lượng và trao đổi dữ liệu nhờ trường điện từ của đầu đọc. Mã thẻ được ánh xạ với tài khoản và lượt gửi; không xem việc đọc mã thẻ là cơ chế chống sao chép hoàn chỉnh.
+
+\textbf{Cảm biến hồng ngoại.} Mô-đun phát ánh sáng hồng ngoại và nhận phản xạ từ vật cản, sau đó so sánh với ngưỡng để tạo trạng thái có/không có vật. Màu xe, ánh sáng và vị trí lắp ảnh hưởng kết quả; cần hiệu chỉnh trên xe mẫu, lọc dao động và thử từng ô.
+
+\textbf{Cảm biến khói/khí.} MQ-2 dùng vật liệu bán dẫn có đặc tính điện thay đổi khi tiếp xúc một số khí dễ cháy và khói. Nhóm sử dụng tín hiệu tương đối hoặc tín hiệu vượt ngưỡng, không công bố nồng độ chính xác khi chưa hiệu chuẩn. Cảm biến cần được ổn định theo hướng dẫn nhà sản xuất \cite{winsen}.
+
+\textbf{Servo và nguồn cấp.} Servo định vị góc bằng tín hiệu xung; thanh chắn được làm nhẹ, góc mở/đóng xác định qua thử nghiệm. Nguồn phải đáp ứng tải của servo và các mô-đun; không cấp dòng tải qua chân GPIO. Đường tín hiệu vào ESP32 cần phù hợp mức logic 3,3 V.
+\subsection{Các thành phần phần mềm}
+\begin{itemize}
+\item \textbf{ESP32:} viết C/C++ để đọc thiết bị, lọc tín hiệu, điều khiển và trao đổi dữ liệu.
+\item \textbf{Node-RED:} tiếp nhận MQTT, kiểm tra nghiệp vụ, gọi cơ sở dữ liệu và gửi email. Nhóm viết JavaScript trong nút Function cho các quy tắc riêng \cite{nodered,function}.
+\item \textbf{Website:} dùng FlowFuse Dashboard; tự xây dựng phần đặt chỗ và 3D bằng ui-template, HTML, CSS và JavaScript/Vue \cite{dashboard,template}.
+\item \textbf{Cơ sở dữ liệu:} dự kiến PostgreSQL trên đám mây; dùng giao dịch kèm khóa/ràng buộc phù hợp để tránh đặt trùng, không chỉ lưu trạng thái trong bộ nhớ Node-RED \cite{postgres}.
+\end{itemize}
+\ghichu{Node-RED cung cấp công cụ kết nối và lập trình theo luồng. Nghiệp vụ bãi xe, phân quyền, đặt chỗ, tính phí, firmware và giao diện 3D vẫn là phần nhóm tự thiết kế, lập trình và kiểm thử.}
+
+\clearpage
+\section{Bảng tóm tắt toàn bộ chức năng}
+\subsection{Chức năng tại mô hình}
+{\small
+\begin{longtable}{@{}L{1cm}L{3.6cm}L{10.2cm}@{}}
+\toprule\bangdau\textbf{Mã}&\textbf{Chức năng}&\textbf{Nội dung dự kiến}\\\midrule\endfirsthead
+\toprule\bangdau\textbf{Mã}&\textbf{Chức năng}&\textbf{Nội dung dự kiến}\\\midrule\endhead
+F01&Kiểm tra thẻ&Nhận mã đã đăng ký; từ chối thẻ lạ hoặc bị khóa.\\
+F02&Điều khiển cổng&Mở theo quyền vào/ra hoặc lệnh hợp lệ từ website.\\
+F03&Xác nhận xe qua&Hai cảm biến kiểm tra trình tự xe qua đúng hướng; hết thời gian chờ thì hủy yêu cầu chưa hoàn tất.\\
+F04&Giữ thanh chắn mở&Không hạ khi vùng cảm biến còn vật hoặc chu trình xe qua chưa hoàn tất.\\
+F05&Theo dõi từng ô&Đọc bốn cảm biến tại A1, A2, B1, B2; lọc tín hiệu trước khi cập nhật.\\
+F06&Kiểm soát sức chứa&Từ chối vào mới khi hết suất còn nhận; vẫn xử lý lượt ra.\\
+F07&Hiển thị LCD và LED&Hiện số chỗ còn nhận, thẻ hợp lệ/không hợp lệ, chờ xe qua, bãi đầy và khẩn cấp.\\
+F08&Cảnh báo khói/khí&Vượt ngưỡng thì mở cổng theo kịch bản mô hình, bật còi/LED, phát sự kiện lên máy chủ.\\
+F09&Nút thử khẩn cấp&Kiểm thử luồng sự cố bằng nút nhấn, không cần tạo cháy hoặc xả khí.\\
+F10&Trao đổi dữ liệu&Gửi trạng thái định kỳ, mã sự kiện; phản hồi lệnh, bỏ qua lệnh trùng/hết hạn.\\
+\bottomrule
+\end{longtable}}
+\subsection{Chức năng trên website}
+{\small
+\begin{longtable}{@{}L{1cm}L{3.6cm}L{10.2cm}@{}}
+\toprule\bangdau\textbf{Mã}&\textbf{Chức năng}&\textbf{Nội dung dự kiến}\\\midrule\endfirsthead
+\toprule\bangdau\textbf{Mã}&\textbf{Chức năng}&\textbf{Nội dung dự kiến}\\\midrule\endhead
+W01&Tài khoản&Đăng nhập, đăng xuất, đổi mật khẩu; khách hàng, nhân viên và quản trị viên có quyền khác nhau.\\
+W02&Tổng quan trực tiếp&Hiện lượt gửi đang mở, số ô có vật, đang giữ chỗ, còn nhận và thời điểm cập nhật.\\
+W03&Bãi xe 3D&Xoay, thu/phóng, chọn ô; đổi màu và hiển thị xe theo cảm biến.\\
+W04&Đặt chỗ trước&Chọn ô đủ điều kiện, nhận mã và hạn giữ; gắn với tài khoản/thẻ.\\
+W05&Quản lý lượt đặt&Xem/hủy lượt của mình; tự hết hạn; ngăn hai người cùng giữ một ô.\\
+W06&Xem lượt gửi&Khách xem giờ vào, thời gian gửi và phí tạm tính của mình.\\
+W07&Tính phí&Biểu phí cấu hình; xác nhận thu mô phỏng, lưu phiên bản giá và số tiền.\\
+W08&Quản lý thẻ&Đăng ký, gán tài khoản, khóa/mở khóa; bảo toàn lịch sử thẻ.\\
+W09&Điều khiển từ xa&Mở/đóng cổng theo quyền; hiển thị lệnh đang chờ và phản hồi từ ESP32.\\
+W10&Cảnh báo và email&Hiện sự kiện khẩn cấp/mất kết nối; gửi email theo mã sự kiện, tránh gửi dồn lặp.\\
+W11&Tra cứu lịch sử&Lọc theo thẻ, ngày, loại sự kiện; xem chi tiết lượt gửi.\\
+W12&Xử lý ngoại lệ&Mất thẻ, số liệu lệch, ô cần bảo trì; lưu lý do và người xử lý.\\
+W13&Thống kê, xuất dữ liệu&Lượt gửi, thời gian gửi, phí đã xác nhận theo ngày; xuất CSV.\\
+W14&Cấu hình&Thời hạn giữ chỗ, thời gian chờ cổng, biểu phí, ngưỡng và email nhận cảnh báo.\\
+W15&Lưu trữ đám mây&Lưu bền vững nghiệp vụ/nhật ký; tải lại trang không mất lượt gửi.\\
+W16&Đánh dấu dữ liệu cũ&Hiện mất kết nối, ô chưa xác định và lần cập nhật gần nhất.\\
+\bottomrule
+\end{longtable}}
+
+\clearpage
+\section{Mô tả chi tiết hoạt động hệ thống}
+\subsection{Quy trình xe vào}
+\begin{enumerate}
+\item Quét thẻ; máy chủ kiểm tra thẻ, lượt gửi đang có và suất còn nhận.
+\item Khách có đặt hợp lệ sử dụng suất đã giữ; khách chưa đặt được cấp một ô còn nhận.
+\item Tạo yêu cầu chờ và gửi lệnh mở. Quét thẻ chưa được xem là xe đã vào.
+\item Khi hai cảm biến xác nhận xe qua đúng hướng, ghi giờ vào và mở lượt gửi.
+\item Đóng khi vùng kiểm tra đã thông thoáng. Nếu quá thời gian mà xe chưa qua, hủy yêu cầu; lượt đặt còn hiệu lực được giữ theo hạn ban đầu.
+\end{enumerate}
+\subsection{Quy trình xe ra}
+\begin{enumerate}
+\item Thẻ đang có lượt gửi được xử lý như yêu cầu ra; nhân viên kiểm tra và xem phí dự kiến.
+\item Nhân viên cấp quyền mở sau khi kiểm tra. Bản đầu chưa có thanh toán ngân hàng.
+\item Cảm biến xác nhận xe qua; hệ thống ghi giờ ra, chốt phí và kết thúc lượt. Nhân viên xác nhận số tiền đã thu mô phỏng theo phí chốt; trạng thái thu tiền được lưu riêng.
+\item Đối soát ô đã cấp với cảm biến; ô còn vật chưa được coi là ô trống có thể nhận.
+\end{enumerate}
+Hai cảm biến S1, S2 được bố trí dọc làn chung. Firmware theo dõi đủ chuỗi chiếm/nhả của cả hai, không chỉ cảm biến chạm trước. Xe quay đầu, dừng giữa cổng hoặc đi ngược yêu cầu được đưa về trạng thái chờ xử lý. Mỗi lần chỉ có một yêu cầu qua cổng.
+\subsection{Quy tắc đặt chỗ và sức chứa}
+Mỗi ô lưu hai lớp trạng thái: \textit{vật lý} (trống, có vật, chưa xác định) và \textit{sử dụng} (tự do, giữ chỗ, đã cấp cho lượt gửi, tạm khóa). Ô chỉ còn nhận khi đồng thời: cảm biến báo trống và còn cập nhật; không bị khóa; không có lượt giữ, yêu cầu chờ hoặc lượt gửi đang giữ quyền sử dụng.
+
+Khách đặt giữ ngay một ô trong thời gian dự kiến 10 phút. Đây chưa phải đặt lịch nhiều khung giờ tương lai. Hết hạn/hủy sẽ nhả quyền giữ, nhưng ô có vật thực tế vẫn không được nhận đặt. Khi khách đến, quyền giữ chuyển sang lượt gửi, không trừ chỗ hai lần.
+
+Máy chủ kiểm tra và ghi nhận đặt chỗ trong giao dịch có khóa/ràng buộc dữ liệu. Hai yêu cầu cùng ô chỉ có một yêu cầu thành công. Vì không nhận dạng xe tại ô, hệ thống chưa tự xác minh người nào đỗ sai ô.
+\subsection{Công thức tính phí dự kiến}
+Thời gian gửi lấy từ lúc cảm biến xác nhận vào đến lúc xác nhận ra. Biểu phí được lưu phiên bản cho từng lượt:
+\[
+P=\begin{cases}0,&t\leq t_0,\\p\left\lceil\dfrac{t-t_0}{\Delta t}\right\rceil,&t>t_0.\end{cases}
+\]
+$t$ là số phút gửi, $t_0$ là thời gian miễn phí, $\Delta t$ là bước tính và $p$ là giá mỗi bước. Với $t_0=5$ phút, $\Delta t=60$ phút, $p=5.000$ đồng: gửi 65 phút tính 5.000 đồng; 66 phút tính 10.000 đồng. Đây là biểu phí minh họa do nhóm đề xuất.
+\subsection{Khẩn cấp, mất kết nối và ngoại lệ}
+\begin{itemize}
+\item ESP32 ưu tiên mở cổng và bật còi khi có tín hiệu khẩn cấp; không chờ mạng hoặc phí. Sau khi tín hiệu bình thường, người có quyền xác nhận kết thúc chế độ này.
+\item Email gửi theo sự kiện và giới hạn nhắc lại. Mất mạng vẫn có cảnh báo tại chỗ; thông báo từ xa có thể chậm hoặc thất bại.
+\item Quá hạn cập nhật dự kiến 10 giây thì web đánh dấu dữ liệu cũ. Không nhận đặt ô chưa xác định; bản đầu không tự cấp lượt vào mới khi mất kết nối máy chủ.
+\item Mất thẻ, mở thủ công và điều chỉnh số liệu phải có lý do, người xử lý. Sau khẩn cấp, nhân viên đối soát lượt gửi với ô thực tế.
+\end{itemize}
+\ghichu{Kịch bản khói/khí và mở cổng phục vụ mô hình học tập. Đề tài không công bố hệ thống phòng cháy thương mại hoặc khả năng đo nồng độ khí chính xác.}
+
+\clearpage
+\section{Kiến trúc và dữ liệu dự kiến}
+\subsection{Kiến trúc hệ thống}
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[font=\small,box/.style={draw=muc,rounded corners=2pt,fill=nhat,align=center,minimum height=1.1cm,text width=4cm},arr/.style={-{Stealth[length=2mm]},thick,muc}]
+\node[box](input) at (0,0){Thẻ; cảm biến cổng\\cảm biến ô; MQ-2};
+\node[box](esp) at (6,0){ESP32\\lọc tín hiệu, điều khiển};
+\node[box](out) at (6,-2){Servo; LCD\\còi và đèn};
+\node[box](mqtt) at (0,-3.6){Máy chủ MQTT\\kết nối có xác thực};
+\node[box](nr) at (6,-4){Node-RED\\nghiệp vụ và giao diện};
+\node[box](db) at (0,-6.1){PostgreSQL trên đám mây\\lượt gửi, đặt chỗ, nhật ký};
+\node[box](web) at (6,-6.1){Trình duyệt người dùng\\website và bãi xe 3D};
+\draw[arr](input)--(esp);
+\draw[arr](esp)--(out);
+\draw[arr,<->](esp.east)--++(0.6,0)--++(0,-2.8)-|(mqtt.north);
+\draw[arr,<->](mqtt.east)--(nr.west);
+\draw[arr,<->](nr.south west)--(db.north east);
+\draw[arr,<->](nr)--(web);
+\end{tikzpicture}
+\caption{Sơ đồ kiến trúc tự xây dựng; máy chủ cần kết nối Internet để nhận yêu cầu từ xa.}
+\end{figure}
+Website gửi yêu cầu đến Node-RED; máy chủ kiểm tra quyền trước khi phát lệnh MQTT. ESP32 phản hồi mã lệnh và kết quả. Khi chưa có cảm biến đo vị trí thanh chắn, web chỉ hiển thị góc điều khiển hoặc trạng thái chu trình, không khẳng định đã đo được vị trí thực.
+\subsection{Các nhóm dữ liệu}
+{\small\begin{tabularx}{\linewidth}{@{}L{3.2cm}Y@{}}\toprule\bangdau\textbf{Nhóm}&\textbf{Thông tin chính}\\\midrule
+Tài khoản, thẻ&Tài khoản, mật khẩu băm, vai trò; mã thẻ, tài khoản liên kết, trạng thái khóa.\\
+Ô đỗ&Mã ô, vật lý, thời điểm cập nhật, quyền giữ/cấp và tạm khóa.\\
+Lượt đặt&Mã đặt, tài khoản, ô, thời điểm tạo/hết hạn, trạng thái.\\
+Lượt gửi và phí&Thẻ, giờ vào/ra, ô được cấp, phiên bản biểu phí, tiền và xác nhận thu.\\
+Sự kiện, lệnh&Mã sự kiện/lệnh, thời gian, thiết bị, kết quả, người xử lý và lý do.\\\bottomrule\end{tabularx}}
+Mã sự kiện giúp loại bỏ bản tin trùng. Điều kiện phân quyền được kiểm tra ở máy chủ, không chỉ ẩn nút trên web. Số ô có vật và số lượt gửi được trình bày riêng để phát hiện lệch dữ liệu.
+
+\clearpage
+\section{Phác thảo hình dáng và cấu trúc mô hình}
+\textbf{Phạm vi cập nhật:} Nhóm thực hiện mô hình bãi xe trên web, không chế tạo sa bàn hoặc thực nghiệm thiết bị. Các phác thảo LaTeX/TikZ được tự vẽ từ cấu hình cảnh 3D, với đơn vị hình học quy ước là mét. Cụm phun nước và camera là thiết kế bổ sung; tọa độ, vùng quét và vùng ngắm của chúng là đề xuất để mô phỏng.
+
+\subsection{Mặt bằng bãi xe, cảm biến và camera}
+Trục $X$ nằm ngang bãi, $Z$ dọc bãi và $Y$ hướng lên. Nền bãi có tâm mặt bằng $(0;2)$, phạm vi $X\in[-13;13]$, $Z\in[-16;20]$. Hai dãy A/B mở về làn chung ở giữa; xe vào theo chiều giảm $Z$, xe ra theo chiều tăng $Z$.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[x=0.28cm,y=-0.28cm,font=\small,
+  cam/.style={draw=muc,dashed,fill=white,line width=0.7pt},
+  huong/.style={-{Stealth[length=2mm]},thick,muc}]
+% Giữ đúng tọa độ XZ của nền và bốn ô trong mã nguồn.
+\filldraw[fill=nhat,draw=muc,thick](-13,-16)rectangle(13,20);
+\fill[white](-4.7,-15.5)rectangle(4.7,19.5);
+% Vùng ngắm camera chỉ là minh họa mặt bằng, chưa hiệu chuẩn FOV.
+\path[fill=xanh,fill opacity=0.65](-4,8.5)--(-2.9,13.7)--(-0.7,13.7)--cycle;
+\path[fill=xanh,fill opacity=0.65](4,17.5)--(0.7,12.3)--(2.9,12.3)--cycle;
+\draw[muc,dash dot,thin](-4,8.5)--(-2.9,13.7) (-4,8.5)--(-0.7,13.7);
+\draw[muc,dash dot,thin](4,17.5)--(0.7,12.3) (4,17.5)--(2.9,12.3);
+\draw[dashed,muc!45](0,-15.5)--(0,19.5);
+\node[align=center]at(0,-12.8){Làn vào/ra\\chung};
+\foreach \x/\z/\ten in {-7.5/-5/A1,-7.5/4.5/A2,7.5/-5/B1,7.5/4.5/B2}{
+  \draw[fill=white,draw=muc,thick](\x-2.8,\z-1.6)rectangle(\x+2.8,\z+1.6);
+  \node[font=\bfseries]at(\x,\z-0.7){\ten};
+  \draw[cam](\x,\z+0.7)circle(0.32);
+  \node[font=\scriptsize,anchor=west]at(\x+0.5,\z+0.7){C\ten};
+}
+\foreach \z in {-5,4.5}{
+  \fill[muc!55](-9.31,\z-1.1)rectangle(-9.09,\z+1.1);
+  \fill[muc!55](9.09,\z-1.1)rectangle(9.31,\z+1.1);
+}
+\draw[huong](-1.8,7.4)--(-1.8,-9.2);
+\draw[huong](1.8,-9.2)--(1.8,7.4);
+\node[fill=white,rotate=90,inner sep=2pt]at(-1.8,-0.3){Vào};
+\node[fill=white,rotate=90,inner sep=2pt]at(1.8,-0.3){Ra};
+% Cổng, cabin và trụ quét thẻ theo tọa độ trong scene3d.ts.
+\draw[fill=vang,draw=muc](-3.75,12.45)rectangle(-3.05,13.15);
+\draw[muc,line width=2pt](-3.4,12.8)--(3.4,12.8);
+\node[anchor=east,font=\footnotesize]at(-4.3,12.8){Barie};
+\draw[fill=xam,draw=muc](3.4,10.8)rectangle(5.8,13.8);
+\draw[muc](5.8,12.3)--(7.2,12.3);
+\node[anchor=west,font=\footnotesize]at(7.4,12.3){Cabin};
+\draw[fill=vang,draw=muc](-3.6,14.8)rectangle(-3.2,15.2);
+\node[anchor=east,font=\scriptsize]at(-4.1,15){Quét thẻ};
+% Chỉ là ký hiệu quy ước, không khẳng định tọa độ mesh cảm biến.
+\foreach \z/\ten in {16.8/S1,9.3/S2}{
+  \draw[cam](-2.9,\z)--(2.9,\z);
+  \draw[cam](0,\z)circle(0.34);
+  \node[anchor=west,fill=white,inner sep=1pt,font=\footnotesize]at(3.2,\z){\ten};
+}
+\draw[cam](9.5,16.3)circle(0.55);
+\node[font=\scriptsize,align=center]at(9.5,18.1){MQ-2\\(ảo)};
+% Hai trụ phun theo vùng và hai camera là phần thiết kế mở rộng.
+\foreach \x/\ten in {-11.5/A,11.5/B}{
+  \draw[muc,dashed,fill=vang](\x-0.4,-0.25)--(\x,-0.65)--(\x+0.4,-0.25)--(\x,0.15)--cycle;
+  \node[font=\scriptsize]at(\x,1.2){$P_{\ten}$};
+}
+\draw[muc,dashed,fill=xanh](-4.4,8.2)rectangle(-3.6,8.8);
+\node[anchor=east,font=\footnotesize]at(-5,8.5){$C_{\mathrm{in}}$};
+\draw[muc,dashed,fill=xanh](3.6,17.2)rectangle(4.4,17.8);
+\node[anchor=west,font=\footnotesize]at(5.1,17.5){$C_{\mathrm{out}}$};
+\draw[<->,muc](-13,-18.2)--node[fill=white]{26 m}(13,-18.2);
+\draw[<->,muc](-15.5,-16)--node[fill=white,rotate=90]{36 m}(-15.5,20);
+\draw[huong](14.5,-15)--(18,-15)node[anchor=west]{$+X$};
+\draw[huong](14.5,-15)--(14.5,-11.5)node[anchor=north]{$+Z$};
+\node[anchor=north,font=\footnotesize]at(0,21){Phía tiếp cận cổng};
+\end{tikzpicture}
+\caption{Mặt bằng mô hình web: bốn ô, cảm biến ảo, hai trụ phun và hai vị trí camera đề xuất. Các vùng xanh gần cổng minh họa hướng quan sát; ký hiệu thiết bị được phóng đại cho dễ đọc.}
+\label{fig:matbang-web}
+\end{figure}
+
+{\small\noindent\textbf{Chú giải:} CA1, CA2, CB1, CB2 biểu diễn phát hiện xe tại ô; S1/S2 là vùng trước/sau cổng theo chiều vào; MQ-2 là đầu vào khói/khí ảo. $P_A/P_B$ là hai trụ phun đề xuất. $C_{\mathrm{in}}/C_{\mathrm{out}}$ tương ứng \texttt{CAM\_IN}/\texttt{CAM\_OUT} ở Mục~\ref{sec:camera-yolo}. Thanh xám trong ô là gờ chặn; đèn trạng thái được phân biệt với đầu cảm biến.\par}
+
+{\footnotesize\noindent\textbf{Nguồn nội bộ:} \path{web/src/parkingConfig.ts}, \path{web/src/scene3d.ts}. S1/S2 và MQ-2 được đặt theo quy ước; camera và trụ phun chưa phải đối tượng đã tích hợp trong cảnh.\par}
+
+\clearpage
+\subsection{Kích thước hình học và chi tiết cổng}
+Bảng dưới lấy thông số từ cấu hình ô đỗ và các khối hình trong code. Kích thước ghi theo tên từng chiều; tọa độ được viết theo thứ tự $(X;Y;Z)$ hoặc $(X;Z)$ khi chỉ xét mặt bằng.
+
+{\small\noindent\begin{tabularx}{\linewidth}{@{}L{4.2cm}Y@{}}
+\toprule\bangdau\textbf{Chi tiết}&\textbf{Thông số trong không gian mô phỏng}\\\midrule
+Nền bãi chính&Ngang $X=26$ m; dọc $Z=36$ m; dày $0{,}15$ m.\\\midrule
+Mỗi ô đỗ&Dài theo $X=5{,}6$ m; rộng theo $Z=3{,}2$ m.\\\midrule
+Tâm bốn ô trên mặt $XZ$&A1: $(-7{,}5;-5)$; A2: $(-7{,}5;4{,}5)$; B1: $(7{,}5;-5)$; B2: $(7{,}5;4{,}5)$.\\\midrule
+Tâm làn vào và làn ra&Lần lượt $X=-1{,}8$ m và $X=1{,}8$ m. Đây là tọa độ tim làn, không phải chiều rộng làn.\\\midrule
+Thanh chắn và trục quay&Cần dài $6{,}8$ m, đường kính thân $0{,}14$ m; trục quay tại $(-3{,}4;1{,}4;12{,}8)$; góc từ $0^\circ$ đến $90^\circ$.\\\midrule
+Trụ barie&Ngang $0{,}7$ m; cao $1{,}6$ m; sâu $0{,}7$ m.\\\midrule
+Cabin bảo vệ&Thân ngang $2{,}4$ m, cao $2{,}8$ m, sâu $3$ m; tâm mặt bằng $(4{,}6;12{,}3)$.\\\midrule
+Trụ quét thẻ&Ngang/sâu $0{,}4$ m, cao $1{,}5$ m; tâm mặt bằng $(-3{,}4;15)$.\\\midrule
+Gờ chặn và đèn trạng thái&Gờ: $X\times Y\times Z=0{,}22\times0{,}16\times2{,}2$ m; thân trụ đèn trạng thái cao $3{,}4$ m.\\\midrule
+Camera đề xuất $(X;Y;Z)$&\texttt{CAM\_IN}: $(-4;2;8{,}5)$; \texttt{CAM\_OUT}: $(4;2;17{,}5)$. Hai tọa độ mới phục vụ bản vẽ, chưa phải cấu hình camera trong code.\\\bottomrule
+\end{tabularx}}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[x=0.90cm,y=0.60cm,font=\small]
+\fill[nhat](-5,0)rectangle(7.2,0.15);
+\draw[muc](-5,0.15)--(7.2,0.15);
+\draw[fill=vang,draw=muc](-3.75,0)rectangle(-3.05,1.6);
+\draw[muc,line width=2pt](-3.4,1.4)--(3.4,1.4);
+\draw[muc,dashed,line width=1.4pt](-3.4,1.4)--(-3.4,8.2);
+\fill[muc](-3.4,1.4)circle(0.08);
+\draw[-{Stealth},muc](-2.15,1.4)arc[start angle=0,end angle=90,radius=1.25];
+\node[anchor=west]at(-2.3,2.6){$90^\circ$};
+\draw[<->,muc](-3.4,4.1)--node[fill=white]{Cần dài 6,8 m}(3.4,4.1);
+\draw[muc,dotted](-3.4,3.8)--(-3.4,4.4);
+\draw[muc,dotted](3.4,1.4)--(3.4,4.4);
+\node[anchor=west,font=\footnotesize]at(-3.1,7.8){Mở: $90^\circ$};
+\node[anchor=north,font=\footnotesize]at(0.3,1.2){Đóng: $0^\circ$};
+\draw[fill=xam,draw=muc](3.4,0)rectangle(5.8,2.8);
+\draw[fill=nhat,draw=muc](3.2,2.8)rectangle(6,3);
+\node[align=center,font=\footnotesize]at(4.6,1.4){Cabin\\ảo};
+\node[anchor=north,font=\footnotesize]at(-3.4,-0.15){Trụ barie};
+\node[anchor=north,font=\footnotesize]at(4.6,-0.15){Thân rộng 2,4 m};
+\end{tikzpicture}
+\caption{Hình chiếu cổng theo mặt $XY$: cần nằm ngang khi đóng và thẳng đứng khi mở. Nét đứt biểu diễn tư thế mở của cùng một thanh chắn; hình được giản lược để thể hiện cơ cấu quay.}
+\label{fig:cong-web}
+\end{figure}
+
+Mặt nền có $Y=0{,}15$ m; khi mở đứng, đầu cần ở $Y=8{,}2$ m, tương ứng cao $8{,}05$ m trên mặt nền. Đây là hệ quả hình học của cảnh 3D. Khối nền toàn cảnh $100\times100$ m phục vụ cảnh quan xung quanh, không được tính là kích thước bãi.
+
+{\footnotesize\noindent\textbf{Nguồn nội bộ:} \path{web/src/parkingConfig.ts} và các hàm dựng nền, ô đỗ, cổng trong \path{web/src/scene3d.ts}.\par}
+
+\clearpage
+\subsection{Cảm biến ảo và cấu trúc xử lý bên trong mô hình web}
+Trong chế độ mô phỏng nội bộ, đầu vào được tạo từ vị trí xe và thao tác trên giao diện. Các vòng tròn nét đứt ở Hình~\ref{fig:matbang-web} là cách ký hiệu chức năng cảm biến; chúng chưa phải các đối tượng cảm biến có hình học riêng trong cảnh 3D.
+
+{\small\noindent\begin{tabularx}{\linewidth}{@{}L{2.7cm}L{4cm}Y@{}}
+\toprule\bangdau\textbf{Ký hiệu}&\textbf{Vị trí trên phác thảo}&\textbf{Cách biểu diễn theo tiến độ hiện tại}\\\midrule
+CA1, CA2, CB1, CB2&Trong vùng tương ứng của bốn ô đỗ.&Web kiểm tra vị trí, hướng và phần thân xe nằm trong/rời ô để cập nhật trạng thái. Chưa mô phỏng tia hồng ngoại hoặc đặc tính điện của cảm biến.\\\midrule
+S1, S2&Hai phía của cổng, quy ước theo chiều xe vào.&Diễn giải chức năng nhận biết xe qua cổng. Logic web hiện xét đuôi xe vượt mặt phẳng cổng kèm biên $0{,}6$ m, không đọc hai cảm biến có hình học riêng.\\\midrule
+MQ-2 ảo&Góc phải gần cổng, vị trí minh họa.&Đầu vào khói/khí và nút thử khẩn cấp tạo tình huống mô phỏng; không phải đo nồng độ khí thực tế.\\\midrule
+Trụ quét thẻ&Phía tiếp cận cổng, tại $(-3{,}4;15)$ trên mặt $XZ$.&Thao tác quét thẻ trên giao diện cung cấp sự kiện định danh. Trụ là đối tượng hiển thị trong cảnh, không thực hiện đọc sóng RFID.\\\midrule
+\texttt{CAM\_IN}, \texttt{CAM\_OUT}&Hai vị trí minh họa góc nhìn về xe vào/ra đang dừng.&Mô-đun YOLO đang phát triển dùng ảnh/video mẫu tải lên. Camera trong bản phác thảo chỉ minh họa góc nhìn; việc gắn kết quả với lượt gửi là phương án tích hợp.\\\bottomrule
+\end{tabularx}}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[font=\small,
+  khoi/.style={draw=muc,rounded corners=2pt,fill=nhat,align=center,text width=3.45cm,minimum height=1.25cm},
+  luong/.style={-{Stealth[length=2mm]},thick,muc}]
+\node[khoi](xe)at(0,0){Xe ảo và thao tác\\trên giao diện};
+\node[khoi](hinhhoc)at(4.8,0){Kiểm tra hình học\\ô đỗ và vùng cổng};
+\node[khoi](trangthai)at(9.6,0){Trạng thái ô đỗ\\và thanh chắn};
+\node[khoi](thu)at(0,-2.5){Nút thử lửa/khói\\đầu vào MQ-2 ảo};
+\node[khoi](khancap)at(4.8,-2.5){Trạng thái khẩn cấp\\và nhật ký sự kiện};
+\node[khoi](canhbao)at(9.6,-2.5){Mở cổng; đèn/còi\\và hiệu ứng khói};
+\node[khoi,dashed,fill=vang](tep)at(0,-5){Ảnh/video mẫu tải lên\\gắn nhãn Vào/Ra};
+\node[khoi,dashed,fill=vang](yolo)at(4.8,-5){YOLO phát hiện vùng\\và khối đọc ký tự};
+\node[khoi,dashed,fill=vang](bienso)at(9.6,-5){Kết quả biển số\\đề xuất gắn lượt gửi};
+\draw[luong](xe)--(hinhhoc);
+\draw[luong](hinhhoc)--(trangthai);
+\draw[luong](thu)--(khancap);
+\draw[luong](khancap)--(canhbao);
+\draw[luong,dashed](tep)--(yolo);
+\draw[luong,dashed](yolo)--(bienso);
+\end{tikzpicture}
+\caption{Cấu trúc xử lý của mô hình web. Hai hàng đầu mô tả các luồng mô phỏng hiện có; hàng nét đứt là phương án tích hợp mô-đun biển số đang phát triển.}
+\label{fig:cam-bien-ao}
+\end{figure}
+
+Đèn chỉ thị ô đổi màu theo trạng thái. Các kịch bản web gồm xe vào/rời ô, qua cổng và thử cảnh báo. Luồng ảnh/video mẫu độc lập với chuyển động xe 3D; kết quả nhận diện dự kiến được gắn với nhãn Vào/Ra để hỗ trợ đối chiếu lượt gửi.
+
+{\footnotesize\noindent\textbf{Nguồn nội bộ:} \path{web/src/kinematics.ts}, \path{web/src/parkingController.ts}, \path{web/src/mqttClient.ts}, \path{web/src/scene3d.ts}.\par}
+
+\clearpage
+\subsection{Phác thảo vị trí phun nước cho phần mở rộng trên web}
+Phương án mới sử dụng hai trụ phun theo vùng: $P_A$ phục vụ A1/A2 và $P_B$ phục vụ B1/B2. Chân trụ nằm ở mép ngoài hai dãy, ngang khoảng trống giữa hai hàng ô, giúp giữ thông thoáng ô đỗ và làn xe. Cụm cấp nước, đường ống và hiệu ứng phun là phần mở rộng đề xuất trên web, chưa có trong mã dựng cảnh hiện tại.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[x=0.30cm,y=-0.30cm,font=\small,
+  nuoc/.style={draw=muc,dashed,line width=1pt},
+  tia/.style={draw=muc,dashed,-{Stealth[length=1.5mm]}}]
+\draw[fill=nhat,draw=muc,thick](-13,-16)rectangle(13,20);
+% Hai nửa hình tròn chỉ biểu diễn vùng phủ hình học trên mặt XZ.
+\filldraw[fill=xanh,fill opacity=0.65,draw=muc,dashed]
+  (-11.5,-0.25)--(-11.5,-10.25)arc(-90:90:10)--cycle;
+\filldraw[fill=vang,fill opacity=0.65,draw=muc,dashed]
+  (11.5,-0.25)--(11.5,9.75)arc(90:270:10)--cycle;
+\foreach \x/\z/\ten in {-7.5/-5/A1,-7.5/4.5/A2,7.5/-5/B1,7.5/4.5/B2}{
+  \draw[fill=white,draw=muc](\x-2.8,\z-1.6)rectangle(\x+2.8,\z+1.6);
+  \node[font=\footnotesize]at(\x,\z){\ten};
+}
+\node[font=\footnotesize]at(0,17.5){Phía cổng; giữ thông thoáng vùng quay barie};
+\draw[muc,line width=2pt](-3.4,12.8)--(3.4,12.8);
+\draw[nuoc,fill=white](-4,-15)rectangle(4,-11.5);
+\node[font=\footnotesize,align=center]at(0,-13.25){Cấp nước ảo\\dùng chung};
+\draw[nuoc](0,-11.5)--(0,-10.9)--(-12,-10.9)--(-12,-0.25)--(-11.5,-0.25);
+\draw[nuoc](0,-10.9)--(12,-10.9)--(12,-0.25)--(11.5,-0.25);
+\foreach \x/\ten in {-11.5/A,11.5/B}{
+  \draw[nuoc,fill=white](\x-0.4,-0.25)--(\x,-0.65)--(\x+0.4,-0.25)--(\x,0.15)--cycle;
+  \node[font=\footnotesize,fill=white,inner sep=1pt]at(\x,1.3){$P_{\ten}$};
+}
+\draw[tia](-11.5,-0.25)--(-8.7,-3.6);
+\draw[tia](-11.5,-0.25)--(-8.7,3.1);
+\draw[tia](11.5,-0.25)--(8.7,-3.6);
+\draw[tia](11.5,-0.25)--(8.7,3.1);
+\draw[<->,muc,thin](-11.5,-0.25)--(-1.5,-0.25);
+\node[font=\scriptsize,fill=xanh,inner sep=1pt]at(-6.5,-1.35){$R=10$ m};
+\node[font=\footnotesize]at(-7.8,7.1){Quét $180^\circ$};
+\node[font=\footnotesize]at(7.8,7.1){Quét $180^\circ$};
+\node[align=center,font=\footnotesize]at(0,5){Làn xe};
+\end{tikzpicture}
+\caption{Hai trụ phun dùng chung cụm cấp nước, mỗi trụ quét vào hai ô cùng dãy. Các nửa hình tròn là vùng phủ minh họa trên mặt bằng, không biểu diễn hiệu quả chữa cháy đã kiểm chứng.}
+\label{fig:phun-nuoc-web}
+\end{figure}
+
+{\small\noindent\begin{tabularx}{\linewidth}{@{}L{1.2cm}L{4.4cm}Y@{}}
+\toprule\bangdau\textbf{Trụ}&\textbf{Tọa độ đề xuất $(X;Y;Z)$}&\textbf{Vùng phục vụ và hướng quét}\\\midrule
+$P_A$&$(-11{,}5;4;-0{,}25)$&A1/A2; quét $180^\circ$ về phía $+X$.\\
+$P_B$&$(11{,}5;4;-0{,}25)$&B1/B2; quét $180^\circ$ về phía $-X$.\\\bottomrule
+\end{tabularx}}
+
+Khoảng cách lớn nhất từ mỗi trụ đến góc ô cùng dãy trên mặt $XZ$ là $\sqrt{6{,}8^2+6{,}35^2}\approx9{,}30$ m. Chọn $R=10$ m làm tham số vùng phủ minh họa; độ cao $Y=4$ m cũng là giá trị thiết kế mới. Các thông số này không suy ra quỹ đạo nước, áp suất hoặc tầm phun thực tế.
+
+Sự kiện thử cháy dự kiến kích hoạt hai hiệu ứng quét; MQ-2 chung chưa xác định được ô xảy ra sự cố. Giảm số điểm phun giúp đơn giản hóa bản thiết kế, nhưng không đồng nghĩa tổng chi phí thiết bị thực giảm một nửa. Trong phạm vi đồ án này, nhóm chỉ xây dựng hiệu ứng và kịch bản điều khiển trên web.
+
+\clearpage
+\subsection{Bố trí camera và mô-đun nhận diện biển số}
+\label{sec:camera-yolo}
+Nhóm đang phát triển mô-đun nhận diện biển số với YOLO, sử dụng \textbf{ảnh hoặc video mẫu do người dùng tải lên}. Hai camera trong bản vẽ là vị trí quan sát giả định cho làn vào/ra; nguồn ảnh của mô-đun độc lập với cảnh bãi xe 3D. Camera phối cảnh hiện có trong code phục vụ xoay, thu/phóng toàn cảnh, không phải camera ghi hình biển số.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[x=0.65cm,y=-0.45cm,font=\small,
+  nhin/.style={draw=muc,dash dot,-{Stealth[length=1.8mm]}}]
+\fill[nhat](-6.3,6.8)rectangle(7,19.5);
+\fill[white](-3.1,7)rectangle(3.1,19.3);
+\draw[dashed,muc!45](0,7)--(0,19.3);
+\path[fill=xanh,fill opacity=0.65](-4,8.5)--(-2.9,13.7)--(-0.7,13.7)--cycle;
+\path[fill=xanh,fill opacity=0.65](4,17.5)--(0.7,12.3)--(2.9,12.3)--cycle;
+% Xe dừng tại các tâm trong parkingConfig; vùng biển số là minh họa.
+\draw[draw=muc,fill=white](-2.85,13.5)rectangle(-0.75,18.1);
+\node[font=\footnotesize,align=center]at(-1.8,15.8){Xe\\vào};
+\draw[draw=muc,fill=white](0.75,7.9)rectangle(2.85,12.5);
+\node[font=\footnotesize,align=center]at(1.8,10.2){Xe\\ra};
+\draw[muc,line width=2.2pt](-2.35,13.5)--(-1.25,13.5);
+\draw[muc,line width=2.2pt](1.25,12.5)--(2.35,12.5);
+\draw[draw=muc,fill=xam](3.4,10.8)rectangle(5.8,13.8);
+\node[font=\footnotesize]at(4.6,12.3){Cabin};
+\draw[muc,line width=1.7pt](-3.4,12.8)--(3.4,12.8);
+\node[anchor=east,font=\footnotesize]at(-3.8,12.8){Barie};
+\draw[muc,dashed,fill=xanh](-4.4,8.15)rectangle(-3.6,8.85);
+\draw[muc,dashed,fill=xanh](3.6,17.15)rectangle(4.4,17.85);
+\node[anchor=east,font=\footnotesize]at(-4.7,8.5){\texttt{CAM\_IN}};
+\node[anchor=west,font=\footnotesize]at(4.7,17.5){\texttt{CAM\_OUT}};
+\draw[nhin](-4,8.5)--(-1.8,13.5);
+\draw[nhin](4,17.5)--(1.8,12.5);
+\node[anchor=north,font=\footnotesize]at(0,20){Phía ngoài bãi};
+\end{tikzpicture}
+\caption{Chi tiết hai góc quan sát biển số tại cổng. Mũi tên hướng đến đầu xe; các vệt đậm trên đầu xe là vùng biển số minh họa. Vùng xanh không phải trường nhìn đã hiệu chuẩn của camera thực.}
+\label{fig:camera-bien-so}
+\end{figure}
+
+\texttt{CAM\_IN} ở $(-4;2;8{,}5)$ nhìn từ trong cổng ra xe vào; \texttt{CAM\_OUT} ở $(4;2;17{,}5)$ nhìn từ ngoài cổng vào xe ra. Hai vị trí nằm ngoài phạm vi ngang cần chắn, tách khỏi cabin và trụ quét thẻ. Khi triển khai hình ảnh minh họa, hướng nhìn cần ưu tiên thấy rõ vùng biển số, hạn chế góc xiên và che khuất \cite{axis-lpc}.
+
+\textbf{Luồng tích hợp dự kiến:} tải ảnh/video mẫu và gắn nhãn Vào/Ra $\rightarrow$ YOLO xác định vùng biển số $\rightarrow$ cắt vùng ảnh và đọc ký tự $\rightarrow$ hiển thị kết quả, đối chiếu lượt gửi. YOLO Detect trả về vùng phát hiện, lớp và độ tin cậy \cite{yolo-detect}; bước đọc chuỗi biển số được mô tả riêng bằng OCR hoặc mô hình nhận dạng ký tự mà nhóm lựa chọn.
+
+Kết quả dự kiến gồm ảnh mẫu hoặc khung hình, vùng biển số, chuỗi nhận dạng, nhãn Vào/Ra và độ tin cậy từng bước nếu có. Kết quả nhận diện là đầu vào để đối chiếu nghiệp vụ; quyền mở cổng vẫn theo quy trình của hệ thống. Bản vẽ hai camera không hàm ý cần hai nguồn hình trực tiếp hoặc mua hai camera thật cho phần demo.
+
+\clearpage
+\section{Thiết kế giao diện ứng dụng}
+\subsection{Màn hình theo nhóm người dùng}
+{\small\begin{tabularx}{\linewidth}{@{}L{3cm}Y@{}}\toprule\bangdau\textbf{Màn hình}&\textbf{Nội dung và thao tác}\\\midrule
+Khách hàng&Đăng nhập, chọn/hủy giữ chỗ, xem lượt gửi và phí của mình.\\
+Nhân viên&Tổng quan, yêu cầu cổng, xác nhận thu, cảnh báo và xử lý mất thẻ.\\
+Quản trị viên&Tài khoản, thẻ, biểu phí, tạm khóa ô, đối soát và nhật ký.\\
+Bãi xe 3D&Xoay, thu/phóng, chọn ô; hiển thị dữ liệu vật lý và giữ chỗ.\\
+Báo cáo&Lọc ngày, thống kê lượt gửi/phí đã xác nhận, xuất CSV.\\\bottomrule\end{tabularx}}
+\subsection{Phác thảo màn hình tổng quan}
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small]
+\draw[muc,thick](0,0)rectangle(14,6.5);
+\fill[muc](0,5.8)rectangle(14,6.5);\node[text=white,anchor=west]at(0.3,6.15){BÃI ĐỖ XE | Tổng quan | Đặt chỗ | Lịch sử};
+\foreach \x/\txt in {0.3/{Có xe: 2},3.7/{Đang giữ: 1},7.1/{Còn nhận: 1},10.5/{Thiết bị: trực tuyến}}{
+\draw[fill=nhat,draw=none](\x,4.7)rectangle++(3.2,0.75);\node[font=\footnotesize]at(\x+1.6,5.08){\txt};}
+\draw[muc](0.3,0.4)rectangle(8.9,4.4);
+\node[anchor=west]at(0.55,4.1){\textbf{Bãi xe 3D - trạng thái minh họa}};
+\begin{scope}[shift={(1.25,1)},x={(0.9cm,0.17cm)},y={(-0.3cm,0.55cm)}]
+\filldraw[fill=nhat,draw=muc](0,0)rectangle(7,4);
+\filldraw[fill=do,draw=muc](0.3,0.3)rectangle(2.2,1.6);\node at(1.25,0.95){A1};
+\filldraw[fill=xanh,draw=muc](0.3,2.3)rectangle(2.2,3.6);\node at(1.25,2.95){A2};
+\filldraw[fill=vang,draw=muc](4.7,0.3)rectangle(6.6,1.6);\node at(5.65,0.95){B1};
+\filldraw[fill=do,draw=muc](4.7,2.3)rectangle(6.6,3.6);\node at(5.65,2.95){B2};
+\draw[dashed,muc](3.45,0)--(3.45,4);
+\end{scope}
+\draw[muc](9.2,0.4)rectangle(13.7,4.4);
+\node[align=left,text width=3.8cm,anchor=north west]at(9.5,4.05){\textbf{Ô đang chọn: A2}\\Vật lý: trống\\Sử dụng: tự do\\Cập nhật: vừa nhận\\[8pt]\fbox{Giữ chỗ}\\[10pt]\textbf{Sự kiện gần nhất}\\Thẻ hợp lệ\\Xe đã qua cổng};
+\end{tikzpicture}
+\caption{Giao diện do nhóm tự phác thảo; số liệu minh họa bố cục, không phải kết quả thử nghiệm.}
+\end{figure}
+Quy ước: xanh là trống được nhận; vàng là giữ/cấp nhưng chưa có vật; đỏ là có vật; xám là khóa hoặc dữ liệu cũ. Chữ trạng thái đi kèm màu. Mô hình 3D chỉ cần khối đơn giản, bốn ô và xe minh họa; xe xuất hiện theo cảm biến, không tự gán danh tính chủ xe.
+
+\clearpage
+\section{Danh sách thiết bị và kinh phí}
+\subsection{Thiết bị điện tử có nguồn giá}
+Đơn giá tham khảo tra cứu ngày \textbf{29/10/2026}, đơn vị đồng Việt Nam. Cột nguồn dẫn đến tài liệu tham khảo. Giá khuyến mại, thuế, tồn kho và vận chuyển có thể thay đổi; nhóm xác nhận lại trước khi mua.
+{\small
+\begin{longtable}{@{}c L{5.6cm}r r r L{1.3cm}@{}}
+\toprule\bangdau\textbf{STT}&\textbf{Thiết bị}&\textbf{SL}&\textbf{Đơn giá}&\textbf{Thành tiền}&\textbf{Nguồn}\\\midrule\endfirsthead
+\toprule\bangdau\textbf{STT}&\textbf{Thiết bị}&\textbf{SL}&\textbf{Đơn giá}&\textbf{Thành tiền}&\textbf{Nguồn}\\\midrule\endhead
+1&ESP32 NodeMCU-32S CH340 Ai-Thinker&1&190.000&190.000&\cite{g-esp}\\
+2&Đầu đọc RC522 13,56 MHz&1&36.000&36.000&\cite{g-rc}\\
+3&Thẻ RFID 13,56 MHz tương thích&4&3.500&14.000&\cite{g-card}\\
+4&Hồng ngoại phát hiện vật cản: hai ở cổng, bốn tại ô&6&12.000&72.000&\cite{g-ir}\\
+5&Servo SG90 định vị góc 0--180 độ&1&42.000&42.000&\cite{g-servo}\\
+6&LCD1602 xanh lá&1&40.000&40.000&\cite{g-lcd}\\
+7&Mạch chuyển LCD sang I2C&1&20.000&20.000&\cite{g-i2c}\\
+8&Mô-đun cảm biến MQ-2&1&35.000&35.000&\cite{g-mq}\\
+9&Còi buzzer 5 V&1&3.000&3.000&\cite{g-buzz}\\
+10&Nguồn có vỏ 5 V, 2 A&1&25.000&25.000&\cite{g-power}\\
+11&Bảng thử mạch 400 điểm&1&20.000&20.000&\cite{g-bread}\\
+12&Bộ 65 dây nối mạch&2&25.000&50.000&\cite{g-wire}\\\midrule
+&\textbf{Cộng giá có nguồn}&&&\textbf{647.000}&\\\bottomrule
+\end{longtable}}
+Giá hồng ngoại lấy từ danh mục Vietnic có liên kết sản phẩm; cần xác nhận biến thể và mức logic khi mua. Bốn thẻ mua thêm để thử, không phụ thuộc phụ kiện kèm đầu đọc. Nguồn 5 V, 2 A là dự toán ban đầu, kiểm tra tải thực tế trước khi chốt.
+\subsection{Dự trù bổ sung}
+Các khoản dưới đây là \textbf{ước tính của nhóm, chưa phải báo giá cửa hàng}; được tách riêng khỏi giá đã tra cứu.
+{\small\begin{tabularx}{\linewidth}{@{}Y L{1.7cm}r@{}}\toprule\bangdau\textbf{Khoản}&\textbf{Số lượng}&\textbf{Kinh phí}\\\midrule
+LED, điện trở, nút nhấn, tầng đệm, chuyển mức/chia áp, tụ và đầu nối&1 bộ&60.000\\
+Cáp nạp và giắc phân phối nguồn&1 bộ&30.000\\
+Đế, vách, thanh chắn và vật liệu ghép&1 bộ&100.000\\
+Xe đồ chơi phục vụ mô hình&4 chiếc&80.000\\
+Máy chủ, kết nối và email trong thời gian làm đồ án&1 khoản&150.000\\
+Vận chuyển và dự phòng thay linh kiện&1 khoản&100.000\\\midrule
+\textbf{Cộng dự trù bổ sung}&&\textbf{520.000}\\
+\textbf{Tổng ngân sách dự kiến}&&\textbf{1.167.000}\\\bottomrule\end{tabularx}}
+Máy tính, điện thoại dùng thiết bị sẵn có. Kinh phí máy chủ là khoản dự trù, không cam kết một gói miễn phí hay nhà cung cấp cụ thể. Tận dụng vật liệu/hạ tầng có thể giảm tổng chi thực tế.
+
+\clearpage
+\section{Phân công công việc dự kiến}
+TV1, TV2, TV3 theo thứ tự trên bìa. Mỗi đầu việc có một người chịu trách nhiệm chính. Tỷ lệ tính trên toàn bộ công việc, gồm lập trình, thử nghiệm và tài liệu.
+{\small
+\begin{longtable}{@{}L{0.8cm}L{7cm}L{1cm}L{3cm}r@{}}
+\toprule\bangdau\textbf{Mã}&\textbf{Đầu việc}&\textbf{Người}&\textbf{Bàn giao}&\textbf{\%}\\\midrule\endfirsthead
+\toprule\bangdau\textbf{Mã}&\textbf{Đầu việc}&\textbf{Người}&\textbf{Bàn giao}&\textbf{\%}\\\midrule\endhead
+A1 & Khảo sát linh kiện, kiểm tra thông số điện áp và công suất dòng kéo của Servo để vẽ sơ đồ chia nguồn 5V. & TV1 & Danh mục thiết bị \& sơ đồ phân nhánh nguồn. & 5 \\
+A2 & Thiết kế bản vẽ bố trí 4 ô đỗ (A1, A2, B1, B2), lắp đế, bố trí góc đặt cảm biến và đi dây phần cứng gọn gàng. & TV1 & Bản vẽ, mô hình cứng và sa bàn đỗ xe. & 6 \\
+A3 & Lập trình ESP32: Logic 2 cảm biến cổng (S1, S2) xác nhận xe qua đúng hướng và điều khiển góc mở/đóng Servo an toàn. & TV1 & Firmware điều khiển cổng và thanh chắn. & 11 \\
+A4 & Lập trình module cảm biến MQ-2: Đọc ngưỡng khí/khói, kích hoạt còi/đèn và mở cổng cưỡng chế. & TV1 & Firmware giám sát an toàn khẩn cấp. & 7 \\
+A5 & Soạn nội dung (file .tex) và slide PPTX cho phần cứng: mô hình, nguyên lý cảm biến, danh mục thiết bị \& bảng giá. & TV1 & Đoạn text .tex và slide phần cứng. & 4.3 \\\midrule
+B1 & Lập trình ESP32: Giao tiếp module RFID RC522 (đọc thẻ) và hiển thị thông báo LCD1602. Xử lý thuật toán chống quét lặp thẻ. & TV2 & Firmware định danh thẻ và hiển thị LCD. & 8 \\
+B2 & Lập trình thuật toán ESP32 đọc đồng thời 4 cảm biến hồng ngoại tại ô đỗ, áp dụng bộ lọc nhiễu tránh chập chờn trạng thái. & TV2 & Firmware cập nhật trạng thái ô đỗ. & 7 \\
+B3 & Cấu hình Node-RED: Lắng nghe bản tin JSON từ MQTT, đối soát cơ sở dữ liệu để phản hồi lệnh mở cổng. & TV2 & Luồng xử lý MQTT qua Node-RED. & 7 \\
+B4 & Lập trình logic nghiệp vụ backend: Tính số chỗ trống, từ chối xe khi bãi đầy, tính tiền gửi xe theo block thời gian. & TV2 & Logic nghiệp vụ vào/ra và tính phí. & 7 \\
+B5 & Soạn nội dung (file .tex) và slide PPTX về: Danh sách chức năng (F01-F10), quy trình xe vào/ra, luồng MQTT. & TV2 & Đoạn text .tex và slide hệ thống, quy trình. & 4.3 \\\midrule
+C1 & Thiết kế cơ sở dữ liệu PostgreSQL lưu trữ: Tài khoản, thẻ RFID, lịch sử lượt gửi, cước phí và trạng thái 4 ô đỗ. & TV3 & Cấu trúc DB và lưu trữ Cloud. & 7 \\
+C2 & Lập trình logic Đặt chỗ (Booking): Giữ chỗ trong 10 phút, tự hủy khi quá hạn, kiểm tra điều kiện chống đặt trùng 1 ô. & TV3 & Nghiệp vụ đặt chỗ trực tuyến. & 7 \\
+C3 & Thiết kế Web Frontend và giao diện 3D: Giám sát toàn bãi, xem báo cáo thống kê lượt gửi và đồng bộ 3D thời gian thực. & TV3 & Web Dashboard \& Module 3D (Three.js). & 10 \\
+C4 & Thực hiện kiểm thử toàn bộ chức năng (Tích hợp, ngắt mạng, rủi ro), ghi nhận vào biên bản kiểm thử hệ thống (K01-K20). & TV3 & Biên bản kiểm thử (Test Cases). & 4 \\
+C5 & Gom mã LaTeX từ TV1, TV2; căn chỉnh lại toàn bộ Báo cáo PDF (Mục lục, Justify) và định dạng slide PPTX đồng nhất. & TV3 & 2 File hoàn chỉnh: .pdf và .pptx chuẩn. & 5.4 \\\bottomrule
+\end{longtable}}
+\textbf{Tổng:} TV1: 33.3\%; TV2: 33.3\%; TV3: 33.4\%; tổng 100\%. Mỗi người viết nội dung phần mình, TV3 chỉnh bản final. Nhóm tự chỉ định 1 thành viên để kiểm tra và nộp; cả ba đều lập trình và tham gia vấn đáp.
+\clearpage
+\section{Kế hoạch thực hiện}
+\subsection{Tiến độ theo đầu việc}
+Khung sáu tuần tính từ khi đề xuất được duyệt; nhóm thay bằng ngày thực tế theo lịch học phần. Mã công việc khớp bảng phân công, ô tô đậm là tuần thực hiện.
+\begin{center}\small
+\begin{tabular}{@{}l l c c c c c c@{}}\toprule\bangdau
+\textbf{Mã}&\textbf{Người}&\textbf{Tuần 1}&\textbf{Tuần 2}&\textbf{Tuần 3}&\textbf{Tuần 4}&\textbf{Tuần 5}&\textbf{Tuần 6}\\\midrule
+A1&TV1&\moc&&&&&\\
+A2&TV1&\moc&\moc&\moc&&&\\
+A3&TV1&&\moc&\moc&&&\\
+A4&TV1&&&\moc&\moc&&\\
+A5&TV1&&&&&\moc&\moc\\\midrule
+B1&TV2&\moc&\moc&&&&\\
+B2&TV2&&\moc&\moc&&&\\
+B3&TV2&&&\moc&\moc&&\\
+B4&TV2&&&&\moc&\moc&\\
+B5&TV2&&&&&\moc&\moc\\\midrule
+C1&TV3&\moc&\moc&\moc&&&\\
+C2&TV3&&&\moc&\moc&&\\
+C3&TV3&&&&\moc&\moc&\\
+C4&TV3&&&&&\moc&\moc\\
+C5&TV3&\moc&&&&&\moc\\\bottomrule
+\end{tabular}
+\end{center}
+\subsection{Các mốc hoàn thành}
+\begin{enumerate}
+\item \textbf{Tuần 1:} thống nhất phạm vi, bản vẽ, dữ liệu và thông điệp; hoàn thiện bộ đề xuất.
+\item \textbf{Tuần 2:} đọc được thiết bị; server nhận dữ liệu thử; khung giao diện chạy được.
+\item \textbf{Tuần 3:} thẻ, xác nhận qua cổng và web hoạt động thành luồng; từng ô có trạng thái.
+\item \textbf{Tuần 4:} lượt gửi, phí, đặt chỗ cơ bản chạy được; có bản 3D đơn giản.
+\item \textbf{Tuần 5:} tích hợp, thử đặt trùng, hết hạn, mất kết nối và khẩn cấp; sửa lỗi dữ liệu.
+\item \textbf{Tuần 6:} chạy lại nghiệm thu, lưu bằng chứng thực tế; hoàn thiện báo cáo/slide, diễn tập vấn đáp.
+\end{enumerate}
+Kiểm thử bằng dữ liệu mô phỏng trước khi ghép thiết bị. Nếu chậm tiến độ, giảm chi tiết đồ họa 3D; không bỏ chức năng bắt buộc, xác nhận xe qua hoặc kiểm tra đặt trùng.
+
+\clearpage
+\section{Kế hoạch kiểm thử và kết quả mong đợi}
+Các mục sau là kế hoạch, chưa đánh dấu đạt. Khi triển khai, ghi dữ liệu vào, thời gian thử, kết quả, ảnh minh chứng và lỗi.
+{\small
+\begin{longtable}{@{}L{0.9cm}L{5.2cm}L{8.7cm}@{}}
+\toprule\bangdau\textbf{Mã}&\textbf{Tình huống}&\textbf{Kết quả mong đợi}\\\midrule\endfirsthead
+\toprule\bangdau\textbf{Mã}&\textbf{Tình huống}&\textbf{Kết quả mong đợi}\\\midrule\endhead
+K01&Thẻ hợp lệ, còn chỗ, qua đúng hướng&Mở và tạo đúng một lượt; ghi giờ vào khi xác nhận xe qua.\\
+K02&Thẻ lạ hoặc bị khóa&Không cấp quyền mở; hiển thị và lưu lý do.\\
+K03 & Khách quẹt cùng một thẻ nhiều lần liên tiếp & Hệ thống chỉ ghi nhận 1 lần, không trừ lặp số chỗ trống trong bãi.\\
+K04 & Quẹt thẻ mở cổng nhưng xe lùi lại, không đi vào bãi & Sau thời gian đếm ngược, cổng tự đóng, hủy lệnh chờ và không ghi nhận lượt gửi.\\
+K05 & Xe chết máy hoặc lùi lại khi đang kẹt ngay dưới Barie & Barie giữ nguyên trạng thái mở để tránh đập trúng xe, hủy lượt nếu xe lùi hẳn ra ngoài.\\
+K06 & Bãi đã đầy (0 chỗ trống) nhưng có xe muốn vào & Báo bãi đầy và không mở cổng vào. Tuy nhiên vẫn mở cổng cho xe từ bên trong đi ra.\\
+K07 & Xe đỗ vào (hoặc rời đi) tại một ô đỗ cụ thể & Chỉ duy nhất ô đỗ đó trên giao diện Web 3D cập nhật trạng thái, các ô khác không bị nhiễu chéo.\\
+K08 & Hai khách hàng bấm đặt cùng một ô đỗ ở cùng một thời điểm & Hệ thống khóa dữ liệu (Lock), chỉ duyệt cho 1 người thành công, người còn lại nhận báo lỗi.\\
+K09 & Lượt đặt chỗ bị hủy hoặc quá thời hạn 10 phút & Nhả quyền đặt chỗ. Tuy nhiên nếu cảm biến tại ô đó đang báo có xe đỗ chui, Web vẫn không cho đặt mới.\\
+K10 & Khách đã đặt chỗ trước lái xe đến cổng và quẹt thẻ & Hệ thống nhận diện đúng khách, chuyển quyền giữ chỗ thành lượt gửi chính thức, không trừ lặp 2 lần số ô trống.\\
+K11 & Kiểm tra công thức tính tiền tại các mốc thời gian nhạy cảm & Tính tiền chính xác tại các mốc: 5 phút (0đ), 6 phút (5k), 65 phút (5k) và 66 phút (10k).\\
+K12 & Quản trị viên thay đổi bảng giá cước trên hệ thống & Xe đang gửi trong bãi hoặc hóa đơn cũ vẫn được tính theo mức giá cũ, giá mới chỉ áp dụng cho xe vào sau.\\
+K13 & Bấm nút dừng khẩn cấp trên phần cứng & Barie lập tức mở 90 độ để thoát hiểm, còi/đèn chớp hoạt động và gửi email cảnh báo cho quản trị.\\
+K14 & Kéo thanh trượt mô phỏng nồng độ khí gas/khói vượt ngưỡng an toàn & Kích hoạt luồng báo động khẩn cấp mở cổng, hú còi tương tự K13 mà không cần đốt lửa hoặc xả khí thật.\\
+K15 & Dùng điện thoại kết nối mạng 4G để bấm nút điều khiển cổng trên Web & Mạch ESP32 nhận được lệnh qua Internet và mở cổng thành công, không cần dùng chung mạng Wi-Fi.\\
+K16 & Ngắt kết nối mạng mô phỏng hoặc ESP32 gửi trùng một bản tin 2 lần & Web hiển thị cảnh báo "mất kết nối", chặn đặt chỗ mới. Máy chủ tự động lọc bỏ các bản tin rác bị gửi trùng.\\
+K17 & Tài khoản khách hàng cố tình truy cập chức năng của Admin (VD: Tự mở cổng) & Máy chủ Backend chặn và từ chối lệnh (dù khách có dùng mẹo sửa code trên trình duyệt).\\
+K18 & Khách làm mất thẻ, nhân viên phải mở cổng và chốt hóa đơn thủ công & Hệ thống bắt buộc nhập lý do, lưu lại lịch sử tài khoản nhân viên xử lý để đối soát chống gian lận.\\
+K19 & Bấm F5 tải lại trang Web hoặc khởi động lại máy chủ Node-RED/Database & Dữ liệu về xe đang đỗ vẫn còn nguyên vẹn, không bị mất. Chờ phần cứng cập nhật lại mới hiển thị.\\
+K20 & Lọc tìm kiếm và trích xuất dữ liệu doanh thu ra file báo cáo CSV/Excel & File xuất ra có tổng số tiền và số lượt xe khớp hoàn toàn với dữ liệu thực tế đã lưu trong hệ thống.\\
+\bottomrule
+\end{longtable}}
+\subsection{Chỉ tiêu dự kiến}
+\begin{itemize}
+\item \textbf{Độ ổn định đếm xe (20 lượt):} Thực hiện thành công 20 lượt xe vào/ra liên tiếp. Hệ thống phải cập nhật chính xác số chỗ trống khả dụng, tuyệt đối không xảy ra lỗi sai lệch số liệu (như báo âm số chỗ) hoặc tạo ra các lượt gửi ảo.
+\item \textbf{Khả năng xử lý đồng thời:} Gửi 10 yêu cầu đặt chỗ vào cùng một ô đỗ tại cùng một tích tắc. Hệ thống phải khóa dữ liệu chuẩn xác, chỉ chấp nhận 1 yêu cầu thành công và báo lỗi 9 yêu cầu còn lại, ngăn chặn việc cấp 1 ô đỗ cho 2 người.
+\item \textbf{Độ trễ đồng bộ thời gian thực (Dưới 2 giây):} Trạng thái trên giao diện Web 3D phải thay đổi trong tối đa 2 giây kể từ khi cảm biến phần cứng thực tế bị tác động. Thời gian trễ thực tế sẽ được đo đạc và ghi chú vào báo cáo nghiệm thu.
+\item \textbf{Độ tin cậy của hệ thống khẩn cấp:} Thực hiện 3 lần kiểm thử báo cháy/khí gas. Cam kết hệ thống còi và đèn chớp tại hiện trường phải kích hoạt ngay lập tức, hoàn toàn độc lập và không bị ảnh hưởng bởi độ trễ hay lỗi sập mạng của chức năng gửi email cảnh báo.
+\end{itemize}
+\clearpage
+\section{Rủi ro và sản phẩm dự kiến bàn giao}
+\subsection{Rủi ro và biện pháp}
+{\small\begin{tabularx}{\linewidth}{@{}L{3.7cm}Y@{}}\toprule\bangdau\textbf{Rủi ro}&\textbf{Phương án}\\\midrule
+Cảm biến hồng ngoại nhận diện chập chờn & Cố định chắc chắn góc chiếu của cảm biến. Viết code lọc nhiễu (chỉ xác nhận có xe khi tín hiệu ổn định liên tục trong 2 giây).\\\midrule
+Động cơ Servo kéo dòng làm sụt áp mạch ESP32 & Sử dụng nguồn ngoài (5V-2A) cấp điện độc lập cho Servo, chỉ nối chung dây Đất (GND) với ESP32 để đồng bộ tín hiệu.\\\midrule
+Lượt gửi trên phần mềm lệch với thực tế bãi xe & Tách biệt hai luồng hiển thị trên Web: "Quyền sở hữu" (ô này của ai) và "Vật lý" (ô này đang có xe đè lên hay không) để nhân viên dễ đối soát.\\\midrule
+Thẻ RFID không xác minh được đúng chiếc xe & Giới hạn đồ án ở mức "kiểm soát quyền ra/vào theo thẻ", không cam kết đây là hệ thống chống trộm xe.\\\midrule
+Mất kết nối Internet hoặc lỗi gửi email báo động & Web hiện cảnh báo "Mất kết nối" và tạm khóa luồng đặt chỗ. Hệ thống còi/đèn báo cháy tại hiện trường vẫn hoạt động độc lập không cần mạng.\\\midrule
+Thiết kế Web 3D (Three.js) làm trễ tiến độ dự án & Ưu tiên dùng các khối hình hộp đơn giản để kiểm thử luồng đồng bộ dữ liệu trước. Chỉ trau chuốt đồ họa khi phần lõi đã chạy mượt mà.\\\midrule
+Linh kiện thực tế sai khác so với lúc tra cứu & Kiểm tra lại mã linh kiện, đối chiếu mức điện áp hoạt động trước khi mua sắm để tránh làm cháy mạch.\\\bottomrule\end{tabularx}}
+\subsection{Sản phẩm bàn giao}
+\begin{enumerate}
+\item Mô hình bãi đỗ có bốn ô, có thẻ, cổng, cảm biến, hiển thị và cảnh báo.
+\item Firmware, luồng Node-RED và mã tự viết, giao diện 3D, cấu trúc dữ liệu.
+\item Website truy cập qua Internet, có dữ liệu mẫu và các vai trò để kiểm thử.
+\item Báo cáo thực hiện, bảng kiểm thử, ảnh mô hình tự làm và hướng dẫn vận hành.
+\item Báo cáo PDF và slide PowerPoint.
+\end{enumerate}
+\subsection{Đối chiếu yêu cầu môn học}
+{\small\begin{tabularx}{\linewidth}{@{}L{5.3cm}Y@{}}\toprule\bangdau\textbf{Yêu cầu}&\textbf{Cách hệ thống đáp ứng}\\\midrule
+Board kết nối Internet&ESP32 có Wi-Fi.\\
+Có đầu vào và đầu ra&Thẻ/cảm biến; servo, LCD, còi, LED.\\
+Xem đầu vào trên website&Trạng thái ô/cổng, mã sự kiện và dữ liệu MQ-2.\\
+Điều khiển đầu ra qua Internet&Lệnh điều khiển cổng theo tài khoản có quyền.\\
+Lưu đám mây và thông báo&Database lưu lịch sử; email khẩn cấp.\\
+Ứng dụng dùng Node-RED hoặc tự code&Chọn Node-RED, Dashboard và phần JavaScript tự viết.\\
+Mọi thành viên lập trình&Phân công firmware, nghiệp vụ và giao diện.\\\bottomrule\end{tabularx}}
+\subsection{Kết luận}
+Đề xuất tập trung kiểm soát vào--ra và quản lý vận hành, bổ sung đặt chỗ trực tuyến và giao diện 3D đồng bộ cảm biến. Một cổng, bốn ô và mô-đun mua sẵn giúp giảm cơ khí. Nhóm triển khai theo mốc, kiểm thử trước khi tăng chi tiết, ghi nhận trung thực giới hạn và kết quả sau thực hiện.
+
+\clearpage
+\addcontentsline{toc}{section}{Tài liệu tham khảo}
+\begin{thebibliography}{99}
+\small\setlength{\itemsep}{5pt}
+\bibitem{nodered} OpenJS Foundation và cộng tác viên, \textit{Giới thiệu Node-RED}. \url{https://nodered.org/about/}. Truy cập: 29/10/2026.
+\bibitem{function} Node-RED, \textit{Viết hàm JavaScript trong nút Function}. \url{https://nodered.org/docs/user-guide/writing-functions}. Truy cập: 29/10/2026.
+\bibitem{dashboard} FlowFuse, \textit{Bắt đầu với Dashboard 2.0}. \url{https://dashboard.flowfuse.com/getting-started.html}. Truy cập: 29/10/2026.
+\bibitem{template} FlowFuse, \textit{Tài liệu ui-template và giao diện tùy chỉnh}. \url{https://dashboard.flowfuse.com/nodes/widgets/ui-template.html}. Truy cập: 29/10/2026.
+\bibitem{winsen} Winsen, \textit{Tài liệu cảm biến khói và khí dễ cháy MQ-2}. \url{https://www.winsen-sensor.com/sensors/combustible-sensor/mq2.html}. Truy cập: 29/10/2026.
+\bibitem{postgres} PostgreSQL, \textit{Tài liệu giao dịch cơ sở dữ liệu}. \url{https://www.postgresql.org/docs/current/tutorial-transactions.html}. Truy cập: 29/10/2026.
+\bibitem{axis-lpc} Axis Communications, \textit{License plate capture: bố trí camera và chất lượng ảnh biển số}. \url{https://whitepapers.axis.com/en-us/license-plate-capture}. Truy cập: 03/11/2026.
+\bibitem{yolo-detect} Ultralytics, \textit{Object Detection with Ultralytics YOLO}. \url{https://docs.ultralytics.com/tasks/detect/}. Truy cập: 03/11/2026.
+\bibitem{g-esp} Hshop, \textit{Giá tham khảo ESP32 NodeMCU-32S CH340}. \url{https://hshop.vn/kit-rf-thu-phat-wifi-ble-esp32-nodemcu-32s-ch340-ai-thinker}. Truy cập: 29/10/2026.
+\bibitem{g-rc} Hshop, \textit{Giá tham khảo RC522 13,56 MHz}. \url{https://hshop.vn/mach-rfid-rc522-nfc-13-56mhz}. Truy cập: 29/10/2026.
+\bibitem{g-card} Nshop, \textit{Giá tham khảo thẻ RFID 13,56 MHz}. \url{https://nshopvn.com/product/the-tu-rfid-13-56mhz-ma-so-co-dinh/}. Truy cập: 29/10/2026.
+\bibitem{g-ir} Vietnic, \textit{Danh mục hồng ngoại, mục mô-đun phát hiện vật cản}. \url{https://www.vietnic.vn/module-hong-ngoai-1}. Truy cập: 29/10/2026.
+\bibitem{g-servo} Hshop, \textit{Giá tham khảo servo SG90 0--180 độ}. \url{https://hshop.vn/dong-co-rc-servo-9g}. Truy cập: 29/10/2026.
+\bibitem{g-lcd} Hshop, \textit{Giá tham khảo LCD1602 xanh lá}. \url{https://hshop.vn/man-hinh-lcd-text-lcd1602-xanh-la}. Truy cập: 29/10/2026.
+\bibitem{g-i2c} Hshop, \textit{Giá tham khảo mạch LCD sang I2C}. \url{https://hshop.vn/Mach-chuyen-giao-tiep-LCD1602-LCD2004-I2C-Module}. Truy cập: 29/10/2026.
+\bibitem{g-mq} Điện tử Spider, \textit{Giá tham khảo mô-đun MQ-2}. \url{https://dientuspider.com/shop/product/module-cam-bien-khi-gas-mq2}. Truy cập: 29/10/2026.
+\bibitem{g-buzz} Mạch ứng dụng, \textit{Giá tham khảo còi buzzer 5 V}. \url{https://machungdung.com/coi-buzzer-5v-dc}. Truy cập: 29/10/2026.
+\bibitem{g-power} Hshop, \textit{Giá tham khảo nguồn có vỏ 5 V, 2 A}. \url{https://hshop.vn/nguon-power-adaptor-ac-dc-5v-2a}. Truy cập: 29/10/2026.
+\bibitem{g-bread} Hshop, \textit{Giá tham khảo bảng thử mạch 400 điểm}. \url{https://hshop.vn/bang-thu-mach-solderless-breadboard-400-point}. Truy cập: 29/10/2026.
+\bibitem{g-wire} Hshop, \textit{Giá tham khảo bộ 65 dây nối bảng thử mạch}. \url{https://hshop.vn/bo-65-day-noi-breadboard-duc-duc-nhieu-kich-co-m-m-jumper-wire}. Truy cập: 29/10/2026. Kiểm tra loại đầu dây trước khi mua.
+\end{thebibliography}
+\end{document}

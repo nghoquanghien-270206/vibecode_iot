@@ -1,0 +1,443 @@
+{
+  "version": 1,
+  "author": "HCMUS FIT - Smart City Parking IoT",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": 120,
+      "left": 180,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-lcd1602",
+      "id": "lcd",
+      "top": -140,
+      "left": 80,
+      "attrs": {
+        "pins": "i2c"
+      }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "servo",
+      "top": -120,
+      "left": 480,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "buzzer",
+      "top": 0,
+      "left": 490,
+      "attrs": {
+        "hasLocalSound": "true",
+        "volume": "0.5"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_green",
+      "top": 80,
+      "left": 500,
+      "attrs": {
+        "color": "green",
+        "label": "GATE OPEN"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_red",
+      "top": 140,
+      "left": 500,
+      "attrs": {
+        "color": "red",
+        "label": "FULL / ALARM"
+      }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "mq2_pot",
+      "top": 240,
+      "left": 480,
+      "attrs": {
+        "label": "MQ-2 Gas Analog",
+        "value": "0"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_nfc",
+      "top": 360,
+      "left": -60,
+      "attrs": {
+        "color": "orange",
+        "label": "1. NFC TAP (Pin 15)"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_s1",
+      "top": 360,
+      "left": 60,
+      "attrs": {
+        "color": "blue",
+        "label": "2. GATE S1 (Pin 13)"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_s2",
+      "top": 360,
+      "left": 180,
+      "attrs": {
+        "color": "blue",
+        "label": "3. GATE S2 (Pin 12)"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_a1",
+      "top": 460,
+      "left": -60,
+      "attrs": {
+        "color": "green",
+        "label": "SLOT A1 (Pin 14)"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_a2",
+      "top": 460,
+      "left": 60,
+      "attrs": {
+        "color": "green",
+        "label": "SLOT A2 (Pin 27)"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_b1",
+      "top": 460,
+      "left": 180,
+      "attrs": {
+        "color": "green",
+        "label": "SLOT B1 (Pin 26)"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_b2",
+      "top": 460,
+      "left": 300,
+      "attrs": {
+        "color": "green",
+        "label": "SLOT B2 (Pin 25)"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_emg",
+      "top": 360,
+      "left": 300,
+      "attrs": {
+        "color": "red",
+        "label": "FIRE ALARM (Pin 33)"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_reset",
+      "top": 560,
+      "left": 300,
+      "attrs": {
+        "color": "white",
+        "label": "RESET ALARM (Pin 23)"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:TX",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "esp:GND.1",
+      "lcd:GND",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:5V",
+      "lcd:VCC",
+      "red",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:22",
+      "lcd:SCL",
+      "gold",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:21",
+      "lcd:SDA",
+      "cyan",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.1",
+      "servo:GND",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:5V",
+      "servo:V+",
+      "red",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:18",
+      "servo:PWM",
+      "orange",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.1",
+      "buzzer:1",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:19",
+      "buzzer:2",
+      "red",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.1",
+      "led_green:C",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:4",
+      "led_green:A",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.1",
+      "led_red:C",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:2",
+      "led_red:A",
+      "red",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.1",
+      "mq2_pot:GND",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:3V3",
+      "mq2_pot:VCC",
+      "red",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:32",
+      "mq2_pot:SIG",
+      "purple",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.2",
+      "btn_nfc:1.l",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:15",
+      "btn_nfc:2.l",
+      "orange",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.2",
+      "btn_s1:1.l",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:13",
+      "btn_s1:2.l",
+      "blue",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.2",
+      "btn_s2:1.l",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:12",
+      "btn_s2:2.l",
+      "blue",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.2",
+      "btn_a1:1.l",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:14",
+      "btn_a1:2.l",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.2",
+      "btn_a2:1.l",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:27",
+      "btn_a2:2.l",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.2",
+      "btn_b1:1.l",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:26",
+      "btn_b1:2.l",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.2",
+      "btn_b2:1.l",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:25",
+      "btn_b2:2.l",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.2",
+      "btn_emg:1.l",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:33",
+      "btn_emg:2.l",
+      "red",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.2",
+      "btn_reset:1.l",
+      "black",
+      []
+    ],
+    [
+      "esp:23",
+      "btn_reset:2.l",
+      "white",
+      []
+    ]
+  ],
+  "dependencies": {}
+}

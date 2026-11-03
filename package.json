@@ -1,0 +1,11 @@
+{
+  "name": "smart-parking-iot-project",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Smart Parking IoT Project - FIT HCMUS",
+  "scripts": {
+    "dev": "npm --prefix web run dev",
+    "build": "npm --prefix web run build",
+    "preview": "npm --prefix web run preview"
+  }
+}

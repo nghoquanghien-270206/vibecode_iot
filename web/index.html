@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart City Parking • Industrial IoT Telematics</title>
+  <link rel="stylesheet" href="/src/style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div id="app">
+    <!-- WebGL Canvas 3D Thành phố -->
+    <div id="webgl-container"></div>
+
+    <!-- Banner Cảnh báo Báo cháy Khẩn cấp (Thiết kế thanh thoát không che khuất Scene 3D) -->
+    <div id="emergency-banner" class="emergency-banner hidden">
+      <div class="banner-inner">
+        <div class="alert-icon-box">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </div>
+        <div class="banner-content">
+          <div class="banner-title">CẢNH BÁO BÁO CHÁY / GAS KHẨN CẤP</div>
+          <div class="banner-desc" id="banner-cause">Thanh chắn Barie đã tự động cưỡng chế mở 90° để xe di tản.</div>
+        </div>
+        <button id="btn-banner-reset" class="btn btn-banner-action">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="20 6 9 17 4 12"/>
+          </svg>
+          <span>Xác nhận & Khôi phục</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- HUD Header Công Nghiệp Tối Giản -->
+    <header class="hud-top">
+      <div class="hud-brand">
+        <div class="brand-badge">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="18" height="18" rx="4"/>
+            <path d="M9 17V7h4a3 3 0 0 1 0 6H9"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>SMART PARKING 3D</h1>
+          <p>IoT Telematics System • FIT HCMUS</p>
+        </div>
+      </div>
+
+      <!-- Công tắc Chuyển Đổi Chế Độ Hệ Thống -->
+      <div class="mode-switch-group">
+        <button id="btn-mode-sim" class="mode-tab" title="Chạy mô phỏng cục bộ không cần vi điều khiển">
+          <span class="tab-indicator"></span>
+          <span>MÔ PHỎNG NỘI BỘ</span>
+        </button>
+        <button id="btn-mode-hw" class="mode-tab active" title="Đồng bộ thời gian thực với ESP32 qua MQTT">
+          <span class="tab-indicator"></span>
+          <span>ĐỒNG BỘ ESP32</span>
+        </button>
+      </div>
+
+      <!-- Dải Telemetry Giám Sát Thời Gian Thực -->
+      <div class="hud-status-bar">
+        <div class="status-pill" id="pill-slots">
+          <span class="status-indicator ind-green" id="dot-slots"></span>
+          <span class="pill-title">CHỖ TRỐNG</span>
+          <span class="pill-data" id="val-slots">4 / 4 KHẢ DỤNG</span>
+        </div>
+
+        <div class="status-pill" id="pill-gate">
+          <span class="status-indicator ind-slate" id="dot-gate"></span>
+          <span class="pill-title">CỔNG BARIE</span>
+          <span class="pill-data" id="val-gate">ĐÓNG (0°)</span>
+        </div>
+
+        <div class="status-pill" id="pill-mq2">
+          <span class="status-indicator ind-slate" id="dot-mq2"></span>
+          <span class="pill-title">KHÓI MQ-2</span>
+          <span class="pill-data" id="val-mq2">120 PPM</span>
+        </div>
+      </div>
+
+      <!-- Trạng thái Kết nối & Vi điều khiển -->
+      <div class="hud-connection">
+        <div class="conn-pill" id="broker-badge" title="Tình trạng kết nối Broker EMQX">
+          <span class="conn-dot" id="broker-dot"></span>
+          <span class="conn-text" id="broker-text">EMQX</span>
+        </div>
+        <div class="conn-pill" id="hw-badge" title="Tình trạng telemetry vi điều khiển ESP32">
+          <span class="conn-dot" id="hw-dot"></span>
+          <span class="conn-text" id="hw-text">ESP32 Offline</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Camera Toolbar (Chuyển Góc Nhìn) -->
+    <div class="camera-toolbar">
+      <button class="cam-btn active" data-view="isometric" title="Góc phối cảnh đô thị">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="m21.12 6.4-6.05-4.06a2 2 0 0 0-2.17-.05L2.9 6.27a2 2 0 0 0-1 1.73v9.98a2 2 0 0 0 1 1.73l9.95 4.02a2 2 0 0 0 2.1-.06l6.17-4.13a2 2 0 0 0 .88-1.66V8.13a2 2 0 0 0-.88-1.73Z"/>
+        </svg>
+        <span>Toàn cảnh</span>
+      </button>
+      <button class="cam-btn" data-view="gate" title="Góc quan sát trực diện cổng Barie và trạm quẹt thẻ">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="4" y="4" width="16" height="16" rx="2"/>
+          <path d="M12 4v16"/>
+        </svg>
+        <span>Cổng Barie</span>
+      </button>
+      <button class="cam-btn" data-view="top" title="Góc nhìn thẳng mặt bằng bãi xe từ trên cao">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"/>
+          <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/>
+          <path d="M2 12h20"/>
+        </svg>
+        <span>Mặt bằng</span>
+      </button>
+      <button class="cam-btn" id="btn-toggle-debug" title="Bật/Tắt hiển thị quỹ đạo chạy & footprint xe (Phím tắt: D)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+        </svg>
+        <span>Quỹ đạo Debug</span>
+      </button>
+    </div>
+
+    <!-- Bảng Điều Khiển Trái: Quy Trình Vận Hành Xe Vào & Ra -->
+    <aside class="hud-panel panel-left">
+      <div class="panel-header">
+        <div class="panel-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/>
+            <circle cx="7" cy="17" r="2"/>
+            <path d="M9 17h6"/>
+            <circle cx="17" cy="17" r="2"/>
+          </svg>
+        </div>
+        <h2>ĐIỀU HÀNH BÃI XE</h2>
+      </div>
+
+      <div class="panel-body">
+        <!-- Hộp hướng dẫn chỉ báo tiến trình -->
+        <div class="instruction-box">
+          <div class="instruction-badge">TIẾN TRÌNH HIỆN TẠI</div>
+          <div class="instruction-text" id="step-instruction">
+            Sẵn sàng. Bấm "1. Cho xe đến cổng" để khởi động chu trình.
+          </div>
+        </div>
+
+        <!-- PHẦN 1: XE VÀO BÃI (CHECK-IN) -->
+        <div class="workflow-section">
+          <div class="workflow-title">
+            <span class="wf-num">1</span>
+            <span>XE VÀO BÃI (CHECK-IN)</span>
+          </div>
+
+          <div class="nfc-card-preview">
+            <div class="card-chip"></div>
+            <div class="card-rfid-symbol">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M8.5 16.5a5 5 0 0 1 0-9"/>
+                <path d="M12 19a8.5 8.5 0 0 1 0-14"/>
+                <path d="M15.5 21.5a12 12 0 0 1 0-19"/>
+              </svg>
+            </div>
+            <div class="card-number" id="preview-card-num">CARD_VIP_01</div>
+            <div class="card-brand">VNUHCM • IOT ACCESS</div>
+          </div>
+
+          <div class="input-action-group">
+            <input type="text" id="nfc-card-id" value="CARD_VIP_01" placeholder="Nhập mã thẻ..." class="text-input" spellcheck="false">
+          </div>
+
+          <div class="chip-preset-grid">
+            <button class="chip-preset active" data-card="CARD_VIP_01">VIP 01</button>
+            <button class="chip-preset" data-card="CARD_CAR_02">Xe 02</button>
+            <button class="chip-preset" data-card="CARD_CAR_03">Xe 03</button>
+            <button class="chip-preset" data-card="CARD_CAR_04">Xe 04</button>
+          </div>
+
+          <div class="action-btn-stack">
+            <button id="btn-car-approach" class="btn btn-secondary">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="m13 17 5-5-5-5M6 17l5-5-5-5"/>
+              </svg>
+              <span>1. Cho xe đến cổng</span>
+            </button>
+
+            <button id="btn-tap-nfc" class="btn btn-primary" disabled>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+                <line x1="2" y1="10" x2="22" y2="10"/>
+              </svg>
+              <span>2. Quẹt thẻ vào (Mở Barie)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- PHẦN 2: XE XUẤT BÃI (CHECK-OUT) -->
+        <div class="workflow-section">
+          <div class="workflow-title">
+            <span class="wf-num">2</span>
+            <span>XE XUẤT BÃI (CHECK-OUT)</span>
+          </div>
+
+          <div class="slot-picker-label">Chọn vị trí xe muốn ra bãi:</div>
+          <div class="slot-picker-grid">
+            <button class="btn-slot-select" data-slot="A1">A1 <span class="slot-tag" id="tag-A1">Trống</span></button>
+            <button class="btn-slot-select" data-slot="A2">A2 <span class="slot-tag" id="tag-A2">Trống</span></button>
+            <button class="btn-slot-select" data-slot="B1">B1 <span class="slot-tag" id="tag-B1">Trống</span></button>
+            <button class="btn-slot-select" data-slot="B2">B2 <span class="slot-tag" id="tag-B2">Trống</span></button>
+          </div>
+
+          <div class="action-btn-stack">
+            <button id="btn-car-exit" class="btn btn-secondary" disabled>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M19 12H5M12 19l-7-7 7-7"/>
+              </svg>
+              <span>3. Cho xe ra cổng</span>
+            </button>
+
+            <button id="btn-tap-exit" class="btn btn-primary" disabled>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="12" y1="1" x2="12" y2="23"/>
+                <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+              </svg>
+              <span>4. Quẹt thẻ ra (Thanh toán)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Bảng Điều Khiển Phải: Cước Phí, Âm Thanh & Chẩn Đoán Khẩn Cấp -->
+    <aside class="hud-panel panel-right">
+      <div class="panel-header">
+        <div class="panel-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/>
+            <polyline points="12 6 12 12 16 14"/>
+          </svg>
+        </div>
+        <h2>CƯỚC PHÍ & AN TOÀN</h2>
+      </div>
+
+      <div class="panel-body">
+        <!-- Bảng giá niêm yết -->
+        <div class="rate-callout">
+          <div class="rate-badge">BIỂU PHÍ NIÊM YẾT</div>
+          <p>5 phút đầu <strong>miễn phí</strong> • Kế tiếp: <strong>5.000 VNĐ / giờ</strong></p>
+        </div>
+
+        <!-- Khối Chẩn Đoán & Kiểm Thử Khẩn Cấp -->
+        <div class="emergency-test-box">
+          <div class="box-title">CHẨN ĐOÁN & THỬ NGHIỆM AN TOÀN</div>
+          <div class="test-btn-grid">
+            <button id="btn-test-fire" class="btn btn-danger-outline" title="Kích hoạt báo cháy giả lập (Mở toang Barie 90° & Hú còi)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>
+              </svg>
+              <span>Test Lửa</span>
+            </button>
+
+            <button id="btn-test-gas" class="btn btn-danger-outline" title="Kích hoạt nồng độ khói gas MQ-2 vượt 500 PPM">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+              </svg>
+              <span>Test Gas MQ-2</span>
+            </button>
+          </div>
+
+          <div class="test-sub-actions">
+            <button id="btn-cancel-alarm" class="btn btn-sub" title="Khôi phục trạng thái vận hành an toàn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+              <span>Hủy báo động (Reset)</span>
+            </button>
+
+            <button id="btn-toggle-sound" class="btn btn-sub" title="Bật / Tắt âm thanh Web Audio">
+              <svg id="icon-sound-on" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+              </svg>
+              <span id="sound-label">Còi: Bật</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Lịch sử Lượt đỗ xe -->
+        <div class="session-section-title">DANH SÁCH PHIÊN GỬI XE</div>
+        <div class="session-scroll-area" id="session-list">
+          <div class="empty-state">Chưa có lượt xe gửi trong bãi.</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Console Nhật Ký Telemetry & Vận Hành -->
+    <footer class="hud-console">
+      <div class="console-bar">
+        <div class="console-title">
+          <span class="console-indicator"></span>
+          <span>SYSTEM ACTIVITY & TELEMETRY STREAM</span>
+        </div>
+        <span class="console-meta" id="console-mode-meta">Đồng bộ ESP32 — chờ telemetry từ mạch Wokwi</span>
+      </div>
+      <div class="console-stream" id="terminal-logs">
+        <!-- Danh sách log cập nhật thời gian thực -->
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
