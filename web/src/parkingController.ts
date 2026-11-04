@@ -402,7 +402,7 @@ export class ParkingController {
         const slot = payload.slot_id as SlotId;
         if (!['A1', 'A2', 'B1', 'B2'].includes(slot)) return;
         movement.entity.cardId = cardId;
-        movement.gateCommandId = String(payload.commandId || payload.request_id || '');
+        movement.gateCommandId = String(payload.gate_command_id || payload.commandId || payload.request_id || '');
         state.slots[slot] = 'APPROACHING';
         movement.entity.targetSlot = slot;
         movement.interactionStage = 'WINDOW_DOWN';
@@ -485,7 +485,7 @@ export class ParkingController {
         (m) => m.entity.phase === 'WAITING_EXIT_NFC' && m.entity.cardId === cardId
       );
       if (waitingExit) {
-        waitingExit.gateCommandId = String(payload.commandId || payload.request_id || '');
+        waitingExit.gateCommandId = String(payload.gate_command_id || payload.commandId || payload.request_id || '');
         if (payload.turn_id) waitingExit.turnId = payload.turn_id;
         const session = state.activeSessions.find(s => s.cardId === cardId && s.status === 'ACTIVE');
         if (session) { session.status = 'COMPLETED'; session.fee = fee; session.exitTime = Date.now(); session.durationMinutes = payload.duration_min || 0; }
@@ -620,6 +620,7 @@ export class ParkingController {
               event: 'CARD_DISPENSED',
               direction: 'ENTRY',
               request_id: move.gateCommandId || move.entity.cardId,
+              gate_command_id: move.gateCommandId,
               card_id: move.entity.cardId,
               timestamp: Date.now()
             });

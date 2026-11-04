@@ -140,6 +140,19 @@ const wrongAck = runner.dispatch({
 });
 assert.equal(wrongAck[1], null, 'ACK sai commandId phải bị bỏ qua hoàn toàn');
 
+// Giao thẻ mô phỏng có đúng mã lệnh gate_command_id và UID
+runner.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: {
+    event: 'CARD_DISPENSED',
+    command: 'CONFIRM_CARD_DISPENSED',
+    gate_command_id: entryCmdId,
+    request_id: entryCmdId,
+    card_id: 'CARD_VIP_01',
+    timestamp: now + 1000
+  }
+});
+
 // -------------------------------------------------------------------------
 // TEST CA 4: Xe vào qua cổng an toàn (BARRIER_CLOSED with passage_confirmed: true)
 // -------------------------------------------------------------------------
@@ -178,10 +191,21 @@ const car2CmdId = reqCar2[0].payload.request_id;
 assert.equal(reqCar2[0].payload.card_id, 'CARD_CAR_02');
 assert.equal(reqCar2[0].payload.slot_id, 'A2');
 
-// ACK cho xe 2 và hoàn tất vào
+// ACK cho xe 2, giao thẻ mô phỏng và hoàn tất vào
 runner.dispatch({
   topic: 'hcmus/iot/smartparking/events',
   payload: { event: 'COMMAND_ACK', request_id: car2CmdId, accepted: true }
+});
+runner.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: {
+    event: 'CARD_DISPENSED',
+    command: 'CONFIRM_CARD_DISPENSED',
+    gate_command_id: car2CmdId,
+    request_id: car2CmdId,
+    card_id: 'CARD_CAR_02',
+    timestamp: now + 2000
+  }
 });
 runner.dispatch({
   topic: 'hcmus/iot/smartparking/events',
@@ -573,20 +597,21 @@ assert.equal(req10[0].payload.card_id, 'CARD_VIP_01');
 assert.equal(runner3.getContext().card_pool['CARD_VIP_01'], 'HELD', 'Thẻ lúc này PHẢI ở trạng thái HELD (chưa giao thẻ)');
 assert.equal(runner3.getContext().pending.entry, null, 'Chưa ghi giờ tính phí khi thẻ mới chỉ HELD');
 
-const cmdId10 = req10[0].payload.request_id;
+const cmdId10 = req10[0].payload.gate_command_id || req10[0].payload.request_id;
 // ESP32 phản hồi ACK
 runner3.dispatch({
   topic: 'hcmus/iot/smartparking/events',
   payload: { event: 'COMMAND_ACK', command: 'APPROVE_ENTRY', request_id: cmdId10, accepted: true }
 });
 
-// Sự kiện xác nhận giao thẻ mô phỏng có mã yêu cầu request_id
+// Sự kiện xác nhận giao thẻ mô phỏng có mã lệnh gate_command_id và UID
 const handoverTime = now + 2500;
 const dispenseConfirm = runner3.dispatch({
   topic: 'hcmus/iot/smartparking/requests',
   payload: {
     event: 'CARD_DISPENSED',
     command: 'CONFIRM_CARD_DISPENSED',
+    gate_command_id: cmdId10,
     request_id: 'disp-req-10',
     card_id: 'CARD_VIP_01',
     timestamp: handoverTime
@@ -636,10 +661,10 @@ const cmdId12 = req12[0].payload.request_id;
 assert.equal(req12[0].payload.card_id, 'CARD_CAR_02');
 // ACK từ ESP32
 runner3.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', command: 'APPROVE_ENTRY', request_id: cmdId12, accepted: true } });
-// Xác nhận giao thẻ
+// Xác nhận giao thẻ có đúng mã lệnh gate_command_id
 runner3.dispatch({
   topic: 'hcmus/iot/smartparking/requests',
-  payload: { event: 'CARD_DISPENSED', request_id: 'disp-req-12', card_id: 'CARD_CAR_02', timestamp: now }
+  payload: { event: 'CARD_DISPENSED', command: 'CONFIRM_CARD_DISPENSED', gate_command_id: cmdId12, request_id: 'disp-req-12', card_id: 'CARD_CAR_02', timestamp: now }
 });
 assert.equal(runner3.getContext().card_pool['CARD_CAR_02'], 'DISPENSED');
 
@@ -742,7 +767,7 @@ const rA = runnerFinal.dispatch({
 const cIdA = rA[0].payload.request_id;
 assert.equal(rA[0].payload.card_id, 'CARD_VIP_01');
 runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', command: 'APPROVE_ENTRY', request_id: cIdA, accepted: true } });
-runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/requests', payload: { event: 'CARD_DISPENSED', request_id: 'final-disp-A', card_id: 'CARD_VIP_01', timestamp: now } });
+runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/requests', payload: { event: 'CARD_DISPENSED', command: 'CONFIRM_CARD_DISPENSED', gate_command_id: cIdA, request_id: 'final-disp-A', card_id: 'CARD_VIP_01', timestamp: now } });
 runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'BARRIER_CLOSED', passage_confirmed: true, gate_command_id: cIdA, direction: 'ENTRY' } });
 assert.equal(runnerFinal.getContext().card_pool['CARD_VIP_01'], 'IN_USE');
 
@@ -754,7 +779,7 @@ const rB = runnerFinal.dispatch({
 const cIdB = rB[0].payload.request_id;
 assert.equal(rB[0].payload.card_id, 'CARD_CAR_02');
 runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', command: 'APPROVE_ENTRY', request_id: cIdB, accepted: true } });
-runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/requests', payload: { event: 'CARD_DISPENSED', request_id: 'final-disp-B', card_id: 'CARD_CAR_02', timestamp: now } });
+runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/requests', payload: { event: 'CARD_DISPENSED', command: 'CONFIRM_CARD_DISPENSED', gate_command_id: cIdB, request_id: 'final-disp-B', card_id: 'CARD_CAR_02', timestamp: now } });
 runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'BARRIER_CLOSED', passage_confirmed: true, gate_command_id: cIdB, direction: 'ENTRY' } });
 assert.equal(runnerFinal.getContext().card_pool['CARD_CAR_02'], 'IN_USE');
 
@@ -812,4 +837,194 @@ assert.equal(runnerFinal.getContext().sessions['CARD_VIP_01'], undefined, 'Phiê
 assert.equal(runnerFinal.getContext().card_pool['CARD_VIP_01'], 'IDLE', 'CARD_VIP_01 đã được tái cấp về kho rảnh IDLE!');
 assert.ok(runnerFinal.getContext().sessions['CARD_CAR_02'], 'Xe B vẫn đang đỗ an toàn trong bãi!');
 
-console.log('\n✅ 100% CÁC CA KIỂM THỬ ĐẶC THÙ PROMPT 3 ĐÃ PASS TUYỆT ĐỐI TRÊN PARKING_CORE THẬT!');
+
+// =========================================================================
+// TEST BỔ SUNG PROMPT 3: KIỂM THỬ QUA ĐƯỜNG SERIALIZE CỦA MQTT CLIENT CHO 3 CA:
+// 1. Bản tin giao cũ của cùng UID (stale gate_command_id) -> bị từ chối
+// 2. Bản tin giao lặp không đổi giờ -> duplicate: true, giữ nguyên entry ban đầu
+// 3. Xe qua nhưng thiếu xác nhận giao -> bỏ fallback, chuyển NEEDS_RECONCILIATION, không tái cấp UID
+// =========================================================================
+console.log('\n--- BẮT ĐẦU TEST QUA ĐƯỜNG SERIALIZE CỦA MQTT CLIENT CHO 3 CA ĐẶC THÙ ---');
+
+// Helper mô phỏng chính xác đường truyền MQTT client: serialize payload sang JSON string rồi parse lại
+function dispatchViaMqtt(runnerInst: any, topic: string, payload: any) {
+  const jsonStr = JSON.stringify(payload);
+  const parsed = JSON.parse(jsonStr);
+  return runnerInst.dispatch({ topic, payload: parsed });
+}
+
+const runnerMqtt = createParkingCoreRunner();
+dispatchViaMqtt(runnerMqtt, 'hcmus/iot/smartparking/status', {
+  device_id: 'HCMUS_ESP32_SmartParking_Node',
+  free_slots: 4,
+  total_slots: 4,
+  barrier_open: false,
+  emergency: false,
+  sprinkler_active: false,
+  mq2_value: 120,
+  slots: { A1: 'FREE', A2: 'FREE', B1: 'FREE', B2: 'FREE' }
+});
+
+// -------------------------------------------------------------------------
+// TEST 16A (CA 1): BẢN TIN GIAO CŨ CỦA CÙNG UID (STALE GATE_COMMAND_ID BỊ TỪ CHỐI)
+// -------------------------------------------------------------------------
+console.log('Test 16a: Bản tin giao cũ của cùng UID (stale gate_command_id) qua đường serialize MQTT...');
+const entryReqA = dispatchViaMqtt(runnerMqtt, 'hcmus/iot/smartparking/requests', {
+  event: 'DISPENSE_REQUEST',
+  command: 'DISPENSE_CARD',
+  direction: 'ENTRY',
+  client_request_id: 'mqtt-client-req-01',
+  request_id: 'mqtt-client-req-01',
+  timestamp: now
+});
+
+assert.ok(entryReqA[0], 'Phát lệnh APPROVE_ENTRY');
+assert.equal(entryReqA[0].payload.card_id, 'CARD_VIP_01');
+const currentGateCmdId = entryReqA[0].payload.gate_command_id;
+assert.ok(currentGateCmdId.startsWith('cmd-entry-'));
+assert.equal(runnerMqtt.getContext().card_pool['CARD_VIP_01'], 'HELD');
+assert.equal(runnerMqtt.getContext().pending.cardDispensed, false);
+
+// Client gửi bản tin CARD_DISPENSED mang cùng card_id CARD_VIP_01 nhưng mang mã lệnh cũ từ phiên trước
+const staleGateCmdId = 'cmd-entry-STALE-OLD-9999';
+const staleDispenseMsg = dispatchViaMqtt(runnerMqtt, 'hcmus/iot/smartparking/requests', {
+  event: 'CARD_DISPENSED',
+  command: 'CONFIRM_CARD_DISPENSED',
+  direction: 'ENTRY',
+  card_id: 'CARD_VIP_01',
+  gate_command_id: staleGateCmdId,
+  request_id: 'mqtt-client-stale-02',
+  timestamp: now + 500
+});
+
+assert.equal(staleDispenseMsg[0], null, 'Không phát lệnh phần cứng');
+assert.ok(staleDispenseMsg[1], 'Phải trả về phản hồi nghiệp vụ');
+assert.equal(staleDispenseMsg[1].payload.event, 'REQUEST_REJECTED', 'Bản tin giao cũ bị từ chối');
+assert.ok(staleDispenseMsg[1].payload.reason.includes('Mã lệnh gate_command_id hoặc UID không khớp'));
+assert.equal(runnerMqtt.getContext().card_pool['CARD_VIP_01'], 'HELD', 'Thẻ vẫn giữ trạng thái HELD, chưa xác nhận giao');
+assert.equal(runnerMqtt.getContext().pending.cardDispensed, false, 'Chưa xác nhận giao thẻ');
+assert.equal(runnerMqtt.getContext().pending.entry, null, 'Chưa ghi giờ tính phí');
+
+// -------------------------------------------------------------------------
+// TEST 16B (CA 2): BẢN TIN GIAO LẶP KHÔNG ĐỔI GIỜ (DUPLICATE: TRUE, GIỮ NGUYÊN ENTRY TIME)
+// -------------------------------------------------------------------------
+console.log('Test 16b: Bản tin giao lặp không đổi giờ qua đường serialize MQTT...');
+const t1_handover = now + 2000;
+// Gửi bản tin giao thẻ hợp lệ lần 1
+const validDispense1 = dispatchViaMqtt(runnerMqtt, 'hcmus/iot/smartparking/requests', {
+  event: 'CARD_DISPENSED',
+  command: 'CONFIRM_CARD_DISPENSED',
+  direction: 'ENTRY',
+  card_id: 'CARD_VIP_01',
+  gate_command_id: currentGateCmdId,
+  client_request_id: 'mqtt-client-req-01',
+  request_id: currentGateCmdId,
+  timestamp: t1_handover
+});
+
+assert.ok(validDispense1[1], 'Nhận phản hồi CARD_DISPENSE_CONFIRMED');
+assert.equal(validDispense1[1].payload.event, 'CARD_DISPENSE_CONFIRMED');
+assert.equal(validDispense1[1].payload.duplicate, false, 'Lần 1 không phải duplicate');
+assert.equal(validDispense1[1].payload.entry_time, t1_handover);
+assert.equal(runnerMqtt.getContext().card_pool['CARD_VIP_01'], 'DISPENSED');
+assert.equal(runnerMqtt.getContext().pending.entry, t1_handover);
+
+// Giả lập mạng MQTT chập chờn khiến client gửi lặp lại bản tin giao thẻ sau 8 giây với timestamp mới t2
+const t2_retransmit = now + 10000;
+const duplicateDispense = dispatchViaMqtt(runnerMqtt, 'hcmus/iot/smartparking/requests', {
+  event: 'CARD_DISPENSED',
+  command: 'CONFIRM_CARD_DISPENSED',
+  direction: 'ENTRY',
+  card_id: 'CARD_VIP_01',
+  gate_command_id: currentGateCmdId,
+  client_request_id: 'mqtt-client-req-01-retry',
+  request_id: currentGateCmdId,
+  timestamp: t2_retransmit
+});
+
+assert.ok(duplicateDispense[1], 'Nhận phản hồi bản tin lặp');
+assert.equal(duplicateDispense[1].payload.event, 'CARD_DISPENSE_CONFIRMED');
+assert.equal(duplicateDispense[1].payload.duplicate, true, 'Hệ thống nhận diện chính xác bản tin duplicate: true');
+assert.equal(duplicateDispense[1].payload.entry_time, t1_handover, 'Entry time trả về giữ nguyên mốc t1');
+assert.equal(runnerMqtt.getContext().pending.entry, t1_handover, 'Pending entry TUYỆT ĐỐI KHÔNG BỊ GHI ĐÈ sang t2!');
+
+// Xe 1 qua cổng an toàn -> tạo session thành công với mốc t1
+dispatchViaMqtt(runnerMqtt, 'hcmus/iot/smartparking/events', {
+  event: 'BARRIER_CLOSED',
+  barrier_open: false,
+  passage_confirmed: true,
+  gate_command_id: currentGateCmdId,
+  direction: 'ENTRY'
+});
+assert.equal(runnerMqtt.getContext().sessions['CARD_VIP_01'].entry, t1_handover);
+assert.equal(runnerMqtt.getContext().card_pool['CARD_VIP_01'], 'IN_USE');
+
+// -------------------------------------------------------------------------
+// TEST 16C (CA 3): XE QUA NHƯNG THIẾU XÁC NHẬN GIAO (BỎ FALLBACK, CHUYỂN NEEDS_RECONCILIATION)
+// -------------------------------------------------------------------------
+console.log('Test 16c: Xe qua nhưng thiếu xác nhận giao thẻ (bỏ fallback, chuyển NEEDS_RECONCILIATION, không tái cấp)...');
+const entryReqB = dispatchViaMqtt(runnerMqtt, 'hcmus/iot/smartparking/requests', {
+  event: 'DISPENSE_REQUEST',
+  command: 'DISPENSE_CARD',
+  direction: 'ENTRY',
+  client_request_id: 'mqtt-client-req-B',
+  request_id: 'mqtt-client-req-B',
+  timestamp: now + 15000
+});
+
+assert.equal(entryReqB[0].payload.card_id, 'CARD_CAR_02');
+const gateCmdIdB = entryReqB[0].payload.gate_command_id;
+assert.equal(runnerMqtt.getContext().card_pool['CARD_CAR_02'], 'HELD');
+
+// ESP32 gửi COMMAND_ACK
+dispatchViaMqtt(runnerMqtt, 'hcmus/iot/smartparking/events', {
+  event: 'COMMAND_ACK',
+  command: 'APPROVE_ENTRY',
+  gate_command_id: gateCmdIdB,
+  request_id: gateCmdIdB,
+  accepted: true
+});
+
+// KHÔNG CÓ BẢN TIN CARD_DISPENSED NÀO ĐƯỢC GỬI! (Giả lập mất bản tin hoặc lỗi kẹt cảm biến máy nhả thẻ)
+// Xe tiến qua barie -> ESP32 gửi BARRIER_CLOSED passage_confirmed: true
+const barrierClosedWithoutDispense = dispatchViaMqtt(runnerMqtt, 'hcmus/iot/smartparking/events', {
+  event: 'BARRIER_CLOSED',
+  barrier_open: false,
+  passage_confirmed: true,
+  gate_command_id: gateCmdIdB,
+  direction: 'ENTRY'
+});
+
+// KIỂM TRA BỎ HOÀN TOÀN FALLBACK 'entry: q.entry || now':
+assert.equal(runnerMqtt.getContext().sessions['CARD_CAR_02'], undefined, 'TUYỆT ĐỐI KHÔNG fallback tạo session bình thường khi thiếu bằng chứng giao thẻ!');
+assert.equal(runnerMqtt.getContext().card_pool['CARD_CAR_02'], 'NEEDS_RECONCILIATION', 'CARD_CAR_02 lập tức chuyển sang trạng thái NEEDS_RECONCILIATION!');
+assert.ok(barrierClosedWithoutDispense[1], 'Phát sự kiện nghiệp vụ kiểm toán');
+assert.equal(barrierClosedWithoutDispense[1].payload.event, 'ENTRY_AUDIT_REQUIRED');
+assert.equal(barrierClosedWithoutDispense[1].payload.card_id, 'CARD_CAR_02');
+assert.ok(barrierClosedWithoutDispense[1].payload.reason.includes('thiếu bằng chứng xác nhận giao thẻ'));
+
+// Thử yêu cầu cấp thẻ cho xe tiếp theo: CARD_CAR_02 KHÔNG được tái cấp vì đang chờ đối soát!
+const nextReq = dispatchViaMqtt(runnerMqtt, 'hcmus/iot/smartparking/requests', {
+  event: 'DISPENSE_REQUEST',
+  command: 'DISPENSE_CARD',
+  direction: 'ENTRY',
+  client_request_id: 'mqtt-client-req-C',
+  request_id: 'mqtt-client-req-C',
+  timestamp: now + 20000
+});
+assert.notEqual(nextReq[0].payload.card_id, 'CARD_CAR_02', 'CARD_CAR_02 KHÔNG được tái cấp khi đang chờ đối soát!');
+assert.equal(nextReq[0].payload.card_id, 'CARD_CAR_03', 'Hệ thống an toàn cấp thẻ rảnh tiếp theo CARD_CAR_03');
+
+// Nhân viên kiểm tra đối soát camera và bấm nút thu hồi UID CARD_CAR_02 trên Dashboard
+const recoverCar2 = dispatchViaMqtt(runnerMqtt, 'operator_recover', {
+  command: 'RECOVER_CARD',
+  card_id: 'CARD_CAR_02',
+  client_request_id: 'op-recover-01',
+  request_id: 'op-recover-01'
+});
+assert.ok(recoverCar2[1], 'Nhận phản hồi thu hồi thẻ');
+assert.equal(recoverCar2[1].payload.event, 'CARD_RECOVERED');
+assert.equal(recoverCar2[1].payload.card_id, 'CARD_CAR_02');
+assert.equal(runnerMqtt.getContext().card_pool['CARD_CAR_02'], 'IDLE', 'CARD_CAR_02 đã được thu hồi an toàn về kho rảnh IDLE!');
+
+console.log('\n✅ 100% CÁC CA KIỂM THỬ ĐẶC THÙ PROMPT 3 (KÈM 3 CA SERIALIZE MQTT) ĐÃ PASS TUYỆT ĐỐI TRÊN PARKING_CORE THẬT!');
