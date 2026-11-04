@@ -115,10 +115,13 @@ export class KinematicsEngine {
       const z = startZ + (endZ - startZ) * u;
       const distFromStart = totalDist * u;
 
-      // Giảm tốc dần khi gần đến vạch dừng STOP
+      // Duy trì vận tốc tiếp cận trên đoạn thẳng, phanh êm ái khi cách vạch STOP dưới 4.5m
       const distRemaining = totalDist - distFromStart;
-      const stoppingSpeed = Math.sqrt(2 * PARKING_SPECS.COMFORT_STOP_DECEL * Math.max(0, distRemaining));
-      const speed = Math.min(PARKING_SPECS.MAX_SPEED, Math.max(0.4, stoppingSpeed));
+      let speed = PARKING_SPECS.APPROACH_SPEED;
+      if (distRemaining < 4.5) {
+        const stoppingSpeed = Math.sqrt(2 * PARKING_SPECS.COMFORT_STOP_DECEL * Math.max(0, distRemaining));
+        speed = Math.min(speed, Math.max(0.4, stoppingSpeed));
+      }
 
       points.push({
         x: PARKING_SPECS.ENTRY_LANE_X,

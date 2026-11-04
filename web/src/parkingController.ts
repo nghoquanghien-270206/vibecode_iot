@@ -19,11 +19,25 @@ export interface VehicleMovementState {
   barrierCleared: boolean;
   shiftTimer?: number;
   slotReleased?: boolean;
+  turnId?: string;
+  gateCommandId?: string;
+
+  // Animation lấy thẻ / trả thẻ tài xế
+  interactionStage?: 'IDLE' | 'WINDOW_DOWN' | 'REACHING' | 'PRESSING' | 'DISPENSING' | 'TAKING' | 'RETRACTING' | 'WINDOW_UP' | 'REJECT_RETRACT';
+  interactionTimer?: number;
+  windowProgress: number;     // 0 = đóng kính, 1 = hạ kính hoàn toàn
+  armProgress: number;        // 0 = trong xe, 1 = vươn ra máy/trụ
+  cardSlideProgress: number;  // 0 = trong máy, 1 = trượt ra ngoài khe
+  slotTargetProgress: number; // 0 = tay ở nút bấm, 1 = tay hạ xuống khe nhận thẻ
+  cardHeldByDriver: boolean;  // true khi tài xế đã cầm thẻ
 }
 
 export class ParkingController {
   private activeMovements: Map<string, VehicleMovementState> = new Map();
   private movementIdCounter = 1;
+  private handledCommands: Set<string> = new Set();
+  private currentCabinTurnId: string = '';
+  private pendingExitAssignment: { cardId: string; turnId: string; confirmed: boolean } | null = null;
 
   constructor() {
     // Khởi tạo bộ điều phối
@@ -42,12 +56,12 @@ export class ParkingController {
       (m) => m.entity.phase === 'APPROACHING_GATE' || m.entity.phase === 'WAITING_FOR_NFC'
     );
     if (existingAtGate) {
-      addLog('SYS', 'Đã có xe đang tiếp cận cổng hoặc đang chờ quẹt thẻ. Vui lòng xử lý tuần tự.', 'WARNING');
+      addLog('SYS', 'Đã có xe đang tiếp cận cổng hoặc đang chờ lấy thẻ. Vui lòng xử lý tuần tự.', 'WARNING');
       return false;
     }
 
     if (state.freeSlots <= 0) {
-      addLog('NFC', 'Bãi xe hiện tại đã hết chỗ (0/4). Xe sẽ bị từ chối tại cổng.', 'WARNING');
+      addLog('NFC', 'Bãi xe hiện tại đã hết chỗ (0/4). Xe sẽ bị từ chối tại máy phát thẻ.', 'WARNING');
     }
 
     const vehicleId = `VEH_${this.movementIdCounter++}`;
@@ -74,12 +88,18 @@ export class ParkingController {
       wheelRotation: 0,
       gear: 'FORWARD',
       direction: 'ENTRY',
-      barrierCleared: false
+      barrierCleared: false,
+      interactionStage: 'IDLE',
+      windowProgress: 0,
+      armProgress: 0,
+      cardSlideProgress: 0,
+      slotTargetProgress: 0,
+      cardHeldByDriver: false
     };
 
     this.activeMovements.set(vehicleId, movement);
     state.activeVehicles = Array.from(this.activeMovements.values()).map((m) => m.entity);
-    state.currentStepDescription = `Xe [${cardId}] đang di chuyển vào bãi, chuẩn bị dừng trước vạch STOP...`;
+    state.currentStepDescription = `Xe [${cardId}] đang di chuyển vào bãi, chuẩn bị dừng trước vạch STOP cạnh máy cấp thẻ RFID...`;
     
     addLog('SYS', `Xe [${cardId}] xuất phát tiếp cận cổng bãi xe...`, 'INFO');
     notifyStateChange();
@@ -87,7 +107,7 @@ export class ParkingController {
   }
 
   // ==========================================
-  // BƯỚC 2: QUẸT THẺ NFC VÀO BÃI
+  // BƯỚC 2: TÀI XẾ LẤY THẺ RFID TẠI MÁY PHÁT THẺ
   // ==========================================
   public tapNfcCardAtGate(cardId: string): boolean {
     if (state.emergency) {
@@ -100,7 +120,7 @@ export class ParkingController {
     );
 
     if (!waitingMovement) {
-      addLog('NFC', 'Không có xe nào đang dừng trước vạch STOP cổng để quẹt thẻ.', 'WARNING');
+      addLog('NFC', 'Không có xe nào đang dừng trước vạch STOP cổng để lấy thẻ.', 'WARNING');
       return false;
     }
 
@@ -109,7 +129,7 @@ export class ParkingController {
     if (state.mode === 'SIMULATION') {
       return this.handleSimulationNfcEntry(waitingMovement);
     } else {
-      addLog('NFC', `[Gửi lệnh] Truyền mã thẻ [${cardId}] xuống ESP32 để thẩm định...`, 'INFO');
+      addLog('NFC', `[Gửi lệnh] Yêu cầu cấp thẻ RFID [${cardId}] gửi xuống ESP32 để thẩm định...`, 'INFO');
       return true;
     }
   }
@@ -118,10 +138,12 @@ export class ParkingController {
     const cardId = movement.entity.cardId;
 
     if (state.freeSlots <= 0) {
-      soundFx.playNfcReject();
       movement.entity.phase = 'REJECTED';
-      state.currentStepDescription = `[TỪ CHỐI] BÃI ĐÃ ĐẦY (0/4). Thẻ ${cardId} không được phép vào!`;
-      addLog('NFC', `[TỪ CHỐI] Bãi xe đã kín chỗ (0/4)! Cổng Barie giữ nguyên đóng 0°.`, 'DANGER');
+      movement.interactionStage = 'WINDOW_DOWN';
+      state.dispenserState.status = 'PRESSING';
+      state.dispenserState.message = 'ĐANG KIỂM TRA CHỖ...';
+      state.currentStepDescription = `[TỪ CHỐI] BÃI ĐÃ ĐẦY (0/4). Máy không thể cấp thẻ cho xe [${cardId}]!`;
+      addLog('NFC', `[TỪ CHỐI] Bãi xe đã kín chỗ (0/4)! Máy phát thẻ từ chối cấp thẻ, cổng khóa.`, 'DANGER');
       notifyStateChange();
       return false;
     }
@@ -131,20 +153,21 @@ export class ParkingController {
     );
 
     if (!targetSlot) {
-      soundFx.playNfcReject();
+      movement.entity.phase = 'REJECTED';
+      movement.interactionStage = 'WINDOW_DOWN';
+      state.dispenserState.status = 'PRESSING';
+      state.dispenserState.message = 'HẾT Ô KHẢ DỤNG';
       return false;
     }
 
     state.slots[targetSlot] = 'APPROACHING';
     movement.entity.targetSlot = targetSlot;
-    movement.entity.phase = 'WAITING_GATE_OPEN';
+    movement.interactionStage = 'WINDOW_DOWN';
+    state.dispenserState.status = 'PRESSING';
+    state.dispenserState.message = 'ĐANG CẤP THẺ...';
 
-    soundFx.playNfcSuccess();
-    addLog('NFC', `Thẻ [${cardId}] HỢP LỆ -> Cấp quyền vào đỗ tại ô [${targetSlot}]. Đang mở Barie...`, 'SUCCESS');
-    
-    this.openBarrier();
-
-    state.currentStepDescription = `Thẻ hợp lệ. Đang nâng Barie để xe vào ô ${targetSlot}...`;
+    addLog('NFC', `Thẻ [${cardId}] HỢP LỆ -> Cấp quyền vào ô [${targetSlot}]. Tài xế đang lấy thẻ RFID...`, 'SUCCESS');
+    state.currentStepDescription = `Thẻ hợp lệ. Tài xế đang thao tác lấy thẻ RFID từ máy cấp thẻ...`;
     notifyStateChange();
     return true;
   }
@@ -179,12 +202,14 @@ export class ParkingController {
     parkedMovement.barrierCleared = false;
     parkedMovement.slotReleased = false;
     parkedMovement.entity.phase = 'REVERSING_OUT';
+    parkedMovement.interactionStage = 'IDLE';
+    parkedMovement.windowProgress = 0;
+    parkedMovement.armProgress = 0;
+    parkedMovement.cardSlideProgress = 0;
+    parkedMovement.slotTargetProgress = 0;
+    parkedMovement.cardHeldByDriver = true;
 
-    // Không giải phóng ô đỗ ngay lập tức!
-    // Tránh việc cấp ô cho xe khác trong khi xe cũ vẫn đang chiếm dụng không gian ô.
-    // Chỉ giải phóng khi toàn bộ 4 góc footprint xe đã ra khỏi ranh giới ô.
     state.currentStepDescription = `Xe [${parkedMovement.entity.cardId}] đang bật đèn lùi, lùi chậm và cua ra làn trung tâm...`;
-
     addLog('SYS', `Xe [${parkedMovement.entity.cardId}] tại ô [${slotId}] bật đèn lùi, bắt đầu lùi ra khỏi ô...`, 'INFO');
     notifyStateChange();
     return true;
@@ -201,7 +226,18 @@ export class ParkingController {
     }
 
     const cardId = exitWaitingMovement.entity.cardId;
-    if (state.mode === 'HARDWARE') return sendHardwareCommand('SCAN_NFC', { card_id: cardId, direction: 'EXIT' });
+    if (state.mode === 'HARDWARE') {
+      if (this.pendingExitAssignment && !this.pendingExitAssignment.confirmed) {
+        addLog('NFC', 'Cabin đang kết nối với ESP32 hoặc chưa có ACK gán lượt xe. Vui lòng chờ!', 'WARNING');
+        return false;
+      }
+      return sendHardwareCommand('SCAN_NFC', {
+        card_id: cardId,
+        turn_id: exitWaitingMovement.turnId || this.currentCabinTurnId,
+        direction: 'EXIT'
+      });
+    }
+
     const session = state.activeSessions.find((s) => s.cardId === cardId && s.status === 'ACTIVE');
     const checkInTime = session ? session.entryTime : (Date.now() - 15 * 60000);
 
@@ -225,17 +261,49 @@ export class ParkingController {
       });
     }
 
-    soundFx.playNfcSuccess();
-    addLog('BILL', `Xe [${cardId}] XUẤT BÃI • Thời gian: ${billing.minutes} phút • Cước phí: ${billing.fee.toLocaleString('vi-VN')} VNĐ`, 'SUCCESS');
+    state.exitTotemState.status = 'WAITING_PAYMENT';
+    state.exitTotemState.fee = billing.fee;
+    state.exitTotemState.message = `CƯỚC: ${billing.fee.toLocaleString('vi-VN')} Đ`;
+    addLog('BILL', `Xe [${cardId}] QUÉT THẺ CABIN • Phí: ${billing.fee.toLocaleString('vi-VN')} VNĐ (Chờ xác nhận thu phí)`, 'INFO');
+    state.currentStepDescription = `Đã quẹt thẻ ra. Cước phí: ${billing.fee.toLocaleString('vi-VN')} đ. Bấm "Xác nhận thu phí" để mở Barie.`;
+    notifyStateChange();
+    return true;
+  }
 
-    // Chuyển sang quỹ đạo chạy ra đường lớn
+  public confirmPayment(turnId?: string, cardId?: string): boolean {
+    const exitWaitingMovement = Array.from(this.activeMovements.values()).find(
+      (m) => m.entity.phase === 'WAITING_EXIT_NFC'
+    );
+    const targetCard = cardId || exitWaitingMovement?.entity.cardId;
+    const targetTurn = turnId || exitWaitingMovement?.turnId || this.currentCabinTurnId;
+
+    if (state.mode === 'HARDWARE') {
+      if (!targetTurn) {
+        addLog('BILL', 'Chưa có thông tin lượt thanh toán (turn_id) để xác nhận.', 'WARNING');
+        return false;
+      }
+      addLog('BILL', `Gửi xác nhận thu tiền lượt [${targetTurn}] cho xe [${targetCard || ''}]...`, 'INFO');
+      return sendHardwareCommand('CONFIRM_PAYMENT', {
+        turn_id: targetTurn,
+        card_id: targetCard,
+        timestamp: Date.now()
+      });
+    }
+
+    if (!exitWaitingMovement) {
+      addLog('BILL', 'Không có xe nào đang chờ xuất bãi tại cabin.', 'WARNING');
+      return false;
+    }
+
     exitWaitingMovement.trajectory = KinematicsEngine.generateDepartureTrajectory();
     exitWaitingMovement.currentDist = 0;
-    exitWaitingMovement.entity.phase = 'WAITING_GATE_OPEN';
-
+    exitWaitingMovement.interactionStage = 'WINDOW_DOWN';
+    exitWaitingMovement.cardHeldByDriver = true;
+    state.exitTotemState.status = 'APPROVED';
+    state.exitTotemState.message = 'ĐÃ THANH TOÁN - MỜI ĐI';
+    addLog('BILL', `Xe [${targetCard || ''}] ĐÃ XÁC NHẬN THANH TOÁN -> Mở Barie xuất bãi.`, 'SUCCESS');
+    state.currentStepDescription = 'Đã xác nhận thu tiền. Đang mở Barie gập để xe rời bãi...';
     this.openBarrier();
-
-    state.currentStepDescription = `Đã thanh toán ${billing.fee.toLocaleString('vi-VN')} đ. Đang mở cổng để xe rời bãi...`;
     notifyStateChange();
     return true;
   }
@@ -306,6 +374,13 @@ export class ParkingController {
 
     if (eventName === 'NFC_ENTRY_APPROVED') {
       const cardId = payload.card_id || 'NFC_TAG';
+      const cmdId = String(payload.commandId || payload.request_id || cardId);
+      if (this.handledCommands.has(cmdId)) {
+        console.warn(`[ENTRY] Bỏ qua NFC_ENTRY_APPROVED lặp cho lệnh: ${cmdId}`);
+        return;
+      }
+      this.handledCommands.add(cmdId);
+
       if (Array.from(this.activeMovements.values()).some(m => m.entity.cardId === cardId && m.entity.phase !== 'WAITING_FOR_NFC' && m.entity.phase !== 'APPROACHING_GATE')) return;
       let movement = Array.from(this.activeMovements.values()).find(
         (m) => m.entity.phase === 'WAITING_FOR_NFC'
@@ -321,24 +396,72 @@ export class ParkingController {
         const slot = payload.slot_id as SlotId;
         if (!['A1', 'A2', 'B1', 'B2'].includes(slot)) return;
         movement.entity.cardId = cardId;
+        movement.gateCommandId = String(payload.commandId || payload.request_id || '');
         state.slots[slot] = 'APPROACHING';
         movement.entity.targetSlot = slot;
-        movement.entity.phase = 'WAITING_GATE_OPEN';
-        this.openBarrier();
-        addLog('NFC', `[ESP32 DUYỆT VÀO] Thẻ [${cardId}] -> Mở cổng vào ô [${slot}]`, 'SUCCESS');
+        movement.interactionStage = 'WINDOW_DOWN';
+        state.dispenserState.status = 'PRESSING';
+        state.dispenserState.message = 'ĐANG CẤP THẺ...';
+        addLog('NFC', `[ESP32 DUYỆT VÀO] Thẻ [${cardId}] -> Mở cổng vào ô [${slot}] (cmd: ${movement.gateCommandId})`, 'SUCCESS');
+      }
+
+    } else if (eventName === 'ENTRY_REQUEST_PENDING') {
+      addLog('NFC', `Yêu cầu cấp thẻ xe [${payload.card_id || ''}] đang chờ ESP32 mở cổng...`, 'INFO');
+
+    } else if (eventName === 'COMMAND_ACK') {
+      const cmd = payload.command;
+      const accepted = payload.accepted;
+      if (cmd === 'SET_EXIT_UID') {
+        if (accepted && payload.turn_id && this.pendingExitAssignment && payload.turn_id === this.pendingExitAssignment.turnId) {
+          this.pendingExitAssignment.confirmed = true;
+          this.currentCabinTurnId = payload.turn_id;
+          state.exitTotemState.message = 'SẴN SÀNG QUÉT THẺ';
+          state.currentStepDescription = `Cabin đã nhận diện xe [${this.pendingExitAssignment.cardId}]. Sẵn sàng quét thẻ RFID tại cabin.`;
+          addLog('SYS', `Cabin xác nhận gán xe [${this.pendingExitAssignment.cardId}] (Lượt: ${payload.turn_id})`, 'SUCCESS');
+        } else if (!accepted && payload.turn_id && this.pendingExitAssignment && payload.turn_id === this.pendingExitAssignment.turnId) {
+          addLog('SYS', `ESP32 từ chối gán xe ra cabin: ${payload.card_id || ''}`, 'WARNING');
+        }
       }
 
     } else if (eventName === 'REQUEST_REJECTED') {
-      addLog('NFC', payload.reason || 'Yêu cầu bị từ chối', 'WARNING');
-    } else if (eventName === 'NFC_REJECTED_FULL') {
+      const waiting = Array.from(this.activeMovements.values()).find(
+        (m) => m.entity.phase === 'WAITING_FOR_NFC' || m.entity.phase === 'APPROACHING_GATE'
+      );
+      if (waiting) {
+        waiting.entity.phase = 'REJECTED';
+        waiting.interactionStage = 'WINDOW_DOWN';
+      }
       soundFx.playNfcReject();
-      addLog('NFC', `[ESP32 TỪ CHỐI] Bãi đã đầy (0/4)! Khóa cổng Barie.`, 'DANGER');
-      state.currentStepDescription = '[ESP32 TỪ CHỐI] Bãi đã kín chỗ (0/4)! Cổng khóa.';
-      
+      state.dispenserState.status = 'REJECTED';
+      state.dispenserState.message = payload.reason || 'BÃI ĐÃ ĐẦY - TỪ CHỐI';
+      addLog('NFC', `[TỪ CHỐI] ${payload.reason || 'Yêu cầu bị từ chối'}`, 'WARNING');
+      state.currentStepDescription = `[TỪ CHỐI] ${payload.reason || 'Yêu cầu bị từ chối'}`;
+
+    } else if (eventName === 'NFC_REJECTED_FULL') {
       const waiting = Array.from(this.activeMovements.values()).find(
         (m) => m.entity.phase === 'WAITING_FOR_NFC'
       );
-      if (waiting) waiting.entity.phase = 'REJECTED';
+      if (waiting) {
+        waiting.entity.phase = 'REJECTED';
+        waiting.interactionStage = 'WINDOW_DOWN';
+      }
+      soundFx.playNfcReject();
+      state.dispenserState.status = 'REJECTED';
+      state.dispenserState.message = 'BÃI ĐÃ ĐẦY - TỪ CHỐI';
+      addLog('NFC', `[ESP32 TỪ CHỐI] Bãi đã đầy (0/4)! Khóa cổng Barie.`, 'DANGER');
+      state.currentStepDescription = '[ESP32 TỪ CHỐI] Bãi đã kín chỗ (0/4)! Cổng khóa.';
+
+    } else if (eventName === 'PAYMENT_PENDING') {
+      const fee = payload.fee || 0;
+      state.exitTotemState.status = 'WAITING_PAYMENT';
+      state.exitTotemState.fee = fee;
+      if (payload.turn_id) this.currentCabinTurnId = payload.turn_id;
+      state.exitTotemState.message = `CƯỚC: ${fee.toLocaleString('vi-VN')} Đ`;
+      addLog('BILL', `[TÍNH PHÍ] Thẻ [${payload.card_id}] • Cước: ${fee.toLocaleString('vi-VN')} VNĐ (Lượt: ${payload.turn_id || ''})`, 'INFO');
+      state.currentStepDescription = `Đã quét thẻ ra. Phí: ${fee.toLocaleString('vi-VN')} đ. Bấm "Xác nhận thu phí" trên Web/Dashboard để mở barie.`;
+
+    } else if (eventName === 'EXIT_PAYMENT_CONFIRMED') {
+      addLog('BILL', `[ĐÃ THU TIỀN] Thẻ [${payload.card_id}] • Đã xác nhận thu phí (Lượt: ${payload.turn_id || ''}) -> Đang mở Barie...`, 'SUCCESS');
 
     } else if (eventName === 'NFC_EXIT_APPROVED') {
       const cardId = payload.card_id;
@@ -350,18 +473,23 @@ export class ParkingController {
         (m) => m.entity.phase === 'WAITING_EXIT_NFC' && m.entity.cardId === cardId
       );
       if (waitingExit) {
+        waitingExit.gateCommandId = String(payload.commandId || payload.request_id || '');
+        if (payload.turn_id) waitingExit.turnId = payload.turn_id;
         const session = state.activeSessions.find(s => s.cardId === cardId && s.status === 'ACTIVE');
         if (session) { session.status = 'COMPLETED'; session.fee = fee; session.exitTime = Date.now(); session.durationMinutes = payload.duration_min || 0; }
         waitingExit.trajectory = KinematicsEngine.generateDepartureTrajectory();
         waitingExit.currentDist = 0;
-        waitingExit.entity.phase = 'WAITING_GATE_OPEN';
-        this.openBarrier();
+        waitingExit.interactionStage = 'WINDOW_DOWN';
       }
 
     } else if (eventName === 'BARRIER_OPENED') {
       this.openBarrier();
     } else if (eventName === 'BARRIER_CLOSED') {
       this.closeBarrier();
+      if (this.pendingExitAssignment) {
+        this.pendingExitAssignment = null;
+        this.currentCabinTurnId = '';
+      }
     } else if (eventName === 'EMERGENCY_ALERT') {
       this.triggerEmergency('HARDWARE', payload.cause || 'Khói gas MQ-2 vượt ngưỡng');
     } else if (eventName === 'EMERGENCY_RESOLVED') {
@@ -373,7 +501,6 @@ export class ParkingController {
 
   // ==========================================
   // VÒNG LẶP ĐỘNG LỰC HỌC (UPDATE LOOP - DELTA TIME)
-  // Sử dụng Cumulative Arc Length để cập nhật đồng bộ position, heading, steering, wheelRotation
   // ==========================================
   public update(rawDeltaTime: number) {
     const dt = Math.min(rawDeltaTime, 0.05);
@@ -412,9 +539,128 @@ export class ParkingController {
     }
   }
 
+  private updateInteractionAnimation(move: VehicleMovementState, dt: number) {
+    const stage = move.interactionStage;
+    if (!stage || stage === 'IDLE') return;
+
+    if (stage === 'WINDOW_DOWN') {
+      move.windowProgress = Math.min(1, move.windowProgress + dt * 2.8);
+      if (move.windowProgress >= 1) {
+        move.interactionStage = 'REACHING';
+      }
+    } else if (stage === 'REACHING') {
+      move.armProgress = Math.min(1, move.armProgress + dt * 2.2);
+      move.slotTargetProgress = 0;
+      if (move.armProgress >= 1) {
+        if (move.direction === 'ENTRY') {
+          if (move.entity.phase === 'REJECTED') {
+            state.dispenserState.status = 'REJECTED';
+            state.dispenserState.message = 'HẾT CHỖ (0/4) - TỪ CHỐI';
+            soundFx.playNfcReject();
+            move.interactionStage = 'REJECT_RETRACT';
+          } else {
+            // Chạm mặt nút bấm và giữ đủ lâu để người xem thấy rõ thao tác
+            state.dispenserState.status = 'PRESSING';
+            state.dispenserState.message = 'ĐANG BẤM NÚT LẤY THẺ...';
+            soundFx.playGateBeep();
+            move.interactionStage = 'PRESSING';
+            move.interactionTimer = 0.65;
+          }
+        } else {
+          // Làn ra: đưa thẻ chạm đúng mặt đầu đọc sát cabin
+          state.exitTotemState.status = 'WAITING_PAYMENT';
+          state.exitTotemState.message = 'ĐANG QUÉT THẺ...';
+          soundFx.playNfcSuccess();
+          move.interactionStage = 'TAKING';
+          move.interactionTimer = 0.70;
+        }
+      }
+    } else if (stage === 'PRESSING') {
+      // Giữ bàn tay tiếp xúc mặt nút xanh trong 0.65s
+      move.interactionTimer = (move.interactionTimer || 0) - dt;
+      if (move.interactionTimer <= 0) {
+        state.dispenserState.status = 'DISPENSING';
+        state.dispenserState.message = 'ĐANG CẤP THẺ...';
+        move.interactionStage = 'DISPENSING';
+        move.cardSlideProgress = 0;
+      }
+    } else if (stage === 'DISPENSING') {
+      // Thẻ RFID trượt ra từ khe nhả. Tay vẫn giữ gần nút, chưa hạ xuống khe
+      move.cardSlideProgress = Math.min(1, move.cardSlideProgress + dt * 2.2);
+      state.dispenserState.cardSlide = move.cardSlideProgress;
+      if (move.cardSlideProgress >= 1) {
+        state.dispenserState.status = 'CARD_READY';
+        state.dispenserState.message = 'XIN MỜI NHẬN THẺ';
+        soundFx.playNfcSuccess();
+        move.interactionStage = 'TAKING';
+        move.interactionTimer = 0.70;
+      }
+    } else if (stage === 'TAKING') {
+      if (move.direction === 'ENTRY') {
+        // Chỉ sau khi thẻ nhả hoàn toàn mới hạ tay từ nút xuống khe nhận thẻ
+        move.slotTargetProgress = Math.min(1, move.slotTargetProgress + dt * 2.8);
+        move.interactionTimer = (move.interactionTimer || 0) - dt;
+        if (move.slotTargetProgress >= 0.75 && !move.cardHeldByDriver) {
+          move.cardHeldByDriver = true;
+          state.dispenserState.cardSlide = 0;
+        }
+        if (move.interactionTimer <= 0) {
+          state.dispenserState.status = 'IDLE';
+          state.dispenserState.message = 'ĐÃ LẤY THẺ THÀNH CÔNG';
+          move.interactionStage = 'RETRACTING';
+        }
+      } else {
+        // Ra bãi: giữ thẻ chạm mặt đọc cho đến khi thanh toán xong
+        move.interactionTimer = (move.interactionTimer || 0) - dt;
+        if (move.interactionTimer <= 0) {
+          move.cardHeldByDriver = false;
+          state.exitTotemState.status = 'APPROVED';
+          state.exitTotemState.message = 'ĐÃ THANH TOÁN - MỜI ĐI';
+          soundFx.playNfcSuccess();
+          move.interactionStage = 'RETRACTING';
+        }
+      }
+    } else if (stage === 'RETRACTING') {
+      move.armProgress = Math.max(0, move.armProgress - dt * 2.2);
+      if (move.armProgress <= 0) {
+        move.interactionStage = 'WINDOW_UP';
+      }
+    } else if (stage === 'WINDOW_UP') {
+      move.windowProgress = Math.max(0, move.windowProgress - dt * 2.8);
+      if (move.windowProgress <= 0) {
+        move.interactionStage = 'IDLE';
+        if (move.direction === 'ENTRY' && move.entity.phase !== 'REJECTED') {
+          move.entity.phase = 'WAITING_GATE_OPEN';
+          this.openBarrier();
+          state.currentStepDescription = `Thẻ hợp lệ. Đang nâng Barie gập để xe vào ô ${move.entity.targetSlot}...`;
+          notifyStateChange();
+        } else if (move.direction === 'EXIT') {
+          move.entity.phase = 'WAITING_GATE_OPEN';
+          this.openBarrier();
+          state.currentStepDescription = 'Đã hoàn tất thanh toán. Đang nâng Barie gập để xe rời bãi...';
+          notifyStateChange();
+        }
+      }
+    } else if (stage === 'REJECT_RETRACT') {
+      move.armProgress = Math.max(0, move.armProgress - dt * 2.2);
+      if (move.armProgress <= 0) {
+        move.windowProgress = Math.max(0, move.windowProgress - dt * 2.8);
+        if (move.windowProgress <= 0) {
+          move.interactionStage = 'IDLE';
+          notifyStateChange();
+        }
+      }
+    }
+  }
+
   private updateVehiclePhysics(move: VehicleMovementState, dt: number) {
     const entity = move.entity;
     if (state.mode === 'HARDWARE' && !state.isHardwareActive) { move.currentSpeed = 0; return; }
+
+    // Xử lý hoạt ảnh tài xế hạ kính, vươn tay lấy thẻ / trả thẻ
+    if (move.interactionStage && move.interactionStage !== 'IDLE') {
+      this.updateInteractionAnimation(move, dt);
+    }
 
     // Nếu xe đang dừng chờ tĩnh
     if (
@@ -434,7 +680,6 @@ export class ParkingController {
       if (move.shiftTimer !== undefined) {
         move.shiftTimer -= dt;
         if (move.shiftTimer <= 0) {
-          // Kết thúc thời gian dừng chuyển số -> Bắt đầu chạy tiến ra cổng
           entity.phase = 'DRIVING_TO_EXIT';
           move.trajectory = KinematicsEngine.generateDriveToExitTrajectory(move.currentPos);
           move.currentDist = 0;
@@ -451,7 +696,6 @@ export class ParkingController {
     if (entity.phase === 'WAITING_GATE_OPEN') {
       if (state.barrierCurrentAngle >= 80) {
         if (move.direction === 'ENTRY' && entity.targetSlot) {
-          // Bắt đầu vào ô đỗ: nạp Trajectory mới và reset quãng đường về 0
           move.trajectory = KinematicsEngine.generateEntryTrajectory(entity.targetSlot);
           move.currentDist = 0;
           entity.phase = 'PASSING_GATE';
@@ -464,7 +708,7 @@ export class ParkingController {
       }
     }
 
-    // Kiểm tra giải phóng ô đỗ khi xe đang lùi ra (Chỉ giải phóng khi footprint xe đã hoàn toàn ra ngoài ô)
+    // Kiểm tra giải phóng ô đỗ khi xe đang lùi ra
     if (entity.phase === 'REVERSING_OUT' && !move.slotReleased && entity.targetSlot) {
       if (KinematicsEngine.isFootprintCompletelyCleared(move.currentPos, move.currentHeading, entity.targetSlot)) {
         move.slotReleased = true;
@@ -475,33 +719,29 @@ export class ParkingController {
       }
     }
 
-    // Truy cập trực tiếp trajectory hiện tại của move (tránh lỗi giữ path cũ)
+    // Tiến trình quỹ đạo
     const trajectory = move.trajectory;
     const totalDist = trajectory.totalLength;
     const remainingDist = Math.max(0, totalDist - move.currentDist);
 
-    // 1. Tính toán vận tốc mục tiêu dựa trên speedLimit và giới hạn hãm phanh êm ái
+    // Tính toán vận tốc mục tiêu
     const currentSample = trajectory.evaluateAt(move.currentDist);
     let targetSpeed = currentSample.speedLimit;
 
-    // Khi cách đích dưới 4m, áp dụng profile phanh êm nhưng duy trì vận tốc tối thiểu 0.4 m/s để không bị nghẽn
     if (remainingDist < 4.0) {
       const comfortStopSpeed = Math.sqrt(2 * PARKING_SPECS.COMFORT_STOP_DECEL * remainingDist);
       targetSpeed = Math.min(targetSpeed, Math.max(0.4, comfortStopSpeed));
     }
 
-    // 2. Gia tốc và giảm tốc theo động lực học
     if (move.currentSpeed < targetSpeed) {
       move.currentSpeed = Math.min(targetSpeed, move.currentSpeed + PARKING_SPECS.ACCELERATION * dt);
     } else {
       move.currentSpeed = Math.max(targetSpeed, move.currentSpeed - PARKING_SPECS.DECELERATION * dt);
     }
 
-    // 3. Tiến triển quãng đường arc length s theo vận tốc và dt
     const stepDist = move.currentSpeed * dt;
     move.currentDist = Math.min(totalDist, move.currentDist + stepDist);
 
-    // 4. LẤY POSITION, HEADING, STEERING VÀ GEAR TỪ CÙNG VỊ TRÍ TIẾN TRIỂN TRÊN QUỸ ĐẠO
     const updatedSample = trajectory.evaluateAt(move.currentDist);
     move.currentPos.x = updatedSample.x;
     move.currentPos.y = updatedSample.y;
@@ -510,20 +750,27 @@ export class ParkingController {
     move.steerAngle = updatedSample.steerAngle;
     move.gear = updatedSample.gear;
 
-    // 5. Cập nhật góc lăn bánh xe quanh trục X: ngược chiều nếu lùi (REVERSE)
     const gearDir = (updatedSample.gear === 'REVERSE' ? -1 : 1);
     move.wheelRotation += gearDir * (stepDist / PARKING_SPECS.WHEEL_RADIUS);
 
-    // 6. KIỂM TRA ĐUÔI XE ĐÃ QUA VÙNG AN TOÀN BARIE CHƯA ĐỂ ĐÓNG CỔNG
+    // Kiểm tra xe đã qua cổng để đóng Barie an toàn
     if ((entity.phase === 'PASSING_GATE' || entity.phase === 'EXITING_GATE') && !move.barrierCleared) {
       if (KinematicsEngine.hasClearedBarrier(move.currentPos.z, move.direction)) {
         move.barrierCleared = true;
-        if (state.mode === 'HARDWARE') sendHardwareCommand('VEHICLE_CLEARED', { direction: move.direction });
-        else this.closeBarrier();
+        if (state.mode === 'HARDWARE') {
+          sendHardwareCommand('VEHICLE_CLEARED', {
+            direction: move.direction,
+            gate_command_id: move.gateCommandId || '',
+            turn_id: move.turnId || '',
+            source: '3D_VIRTUAL_SENSOR'
+          });
+        } else {
+          this.closeBarrier();
+        }
       }
     }
 
-    // 7. KIỂM TRA ĐẾN ĐÍCH QUỸ ĐẠO (Khoảng cách còn lại <= 0.06m là hoàn thành đoạn đường)
+    // Kiểm tra đến đích quỹ đạo
     if (remainingDist <= 0.06 || move.currentDist >= totalDist) {
       move.currentDist = totalDist;
       move.currentSpeed = 0;
@@ -544,19 +791,21 @@ export class ParkingController {
       entity.phase = 'WAITING_FOR_NFC';
       move.currentSpeed = 0;
       move.steerAngle = 0;
-      state.currentStepDescription = `Xe [${entity.cardId}] đã dừng tại vạch STOP. Sẵn sàng quẹt thẻ NFC.`;
-      addLog('GATE', `Xe [${entity.cardId}] đã dừng trước vạch STOP. Chờ quẹt thẻ NFC...`, 'INFO');
+      state.dispenserState.status = 'IDLE';
+      state.dispenserState.message = 'BẤM NÚT ĐỂ LẤY THẺ';
+      state.currentStepDescription = `Xe [${entity.cardId}] đã dừng tại máy cấp thẻ RFID làn vào. Nhấn "Lấy thẻ RFID" (hoặc bấm nút trên máy).`;
+      addLog('GATE', `Xe [${entity.cardId}] đã dừng trước vạch STOP cạnh máy cấp thẻ RFID. Chờ lấy thẻ...`, 'INFO');
+      notifyStateChange();
 
     } else if (entity.phase === 'PASSING_GATE') {
       if (!entity.targetSlot) return;
 
-      // KIỂM TRA NGHIỆM THU NGHIÊM NGẶT: Sai số vị trí <= 0.1m, Sai số hướng <= 2°, Footprint nằm trọn trong ô
       const check = KinematicsEngine.checkFootprintInSlot(move.currentPos, move.currentHeading, entity.targetSlot);
 
       if (check.isInside) {
         entity.phase = 'PARKED';
         move.currentSpeed = 0;
-        move.steerAngle = 0; // Trả thẳng lái khi đã đỗ xong
+        move.steerAngle = 0;
 
         state.slots[entity.targetSlot] = 'OCCUPIED';
         if (state.mode === 'HARDWARE') sendHardwareCommand('VEHICLE_PARKED', { card_id: entity.cardId, slot_id: entity.targetSlot });
@@ -577,12 +826,10 @@ export class ParkingController {
           status: 'ACTIVE'
         });
       } else {
-        // Nếu chưa đạt điều kiện pose, tiếp tục ép tốc độ thấp để hoàn tất căn chỉnh
         move.currentDist = Math.max(0, move.trajectory.totalLength - 0.02);
       }
 
     } else if (entity.phase === 'REVERSING_OUT') {
-      // Đã kết thúc quỹ đạo lùi -> Dừng hẳn xe (v = 0), chuyển sang trạng thái tạm dừng đổi số (STOPPING_TO_SHIFT)
       if (!move.slotReleased && entity.targetSlot) {
         move.slotReleased = true;
         state.slots[entity.targetSlot] = 'VACANT';
@@ -590,7 +837,7 @@ export class ParkingController {
         addLog('SYS', `Xe [${entity.cardId}] đã lùi ra khỏi ô [${entity.targetSlot}]. Ô đỗ được giải phóng (Trống).`, 'INFO');
       }
       entity.phase = 'STOPPING_TO_SHIFT';
-      move.shiftTimer = 0.6; // Dừng lại 0.6 giây để chuyển số an toàn
+      move.shiftTimer = 0.6;
       move.currentSpeed = 0;
       state.currentStepDescription = `Xe [${entity.cardId}] đã dừng lại kết thúc số lùi. Đang chuyển sang số tiến...`;
       addLog('SYS', `Xe [${entity.cardId}] dừng hoàn toàn kết thúc số lùi (v=0), tạm dừng 0.6s để gài số tiến...`, 'INFO');
@@ -599,16 +846,35 @@ export class ParkingController {
       entity.phase = 'WAITING_EXIT_NFC';
       move.currentSpeed = 0;
       move.steerAngle = 0;
-      state.currentStepDescription = `Xe [${entity.cardId}] đã đến cổng ra. Bấm "Quẹt thẻ ra (Thanh toán)" để chốt cước.`;
-      addLog('GATE', `Xe [${entity.cardId}] đã dừng hoàn toàn trước trạm thanh toán cổng ra. Chờ quẹt thẻ...`, 'INFO');
+      const turnId = `turn-${entity.cardId}-${Date.now()}`;
+      move.turnId = turnId;
+      this.currentCabinTurnId = turnId;
+      this.pendingExitAssignment = {
+        cardId: entity.cardId,
+        turnId: turnId,
+        confirmed: false
+      };
+      state.exitTotemState.status = 'WAITING_CARD';
+      state.exitTotemState.message = 'ĐANG KẾT NỐI CABIN...';
+      state.currentStepDescription = `Xe [${entity.cardId}] đã dừng trước barie cổng ra sát cabin. Đang liên kết phiên với ESP32...`;
+      addLog('GATE', `Xe [${entity.cardId}] dừng trước cabin làn ra. Khởi tạo phiên lượt: ${turnId}`, 'INFO');
+      if (state.mode === 'HARDWARE') {
+        sendHardwareCommand('SET_EXIT_UID', { card_id: entity.cardId, turn_id: turnId, timestamp: Date.now() });
+      }
+      notifyStateChange();
 
     } else if (entity.phase === 'EXITING_GATE') {
       entity.phase = 'DEPARTED';
-      state.currentStepDescription = `Xe [${entity.cardId}] đã rời khỏi bãi xe an toàn.`;
-      addLog('SYS', `Xe [${entity.cardId}] đã hoàn tất xuất bãi an toàn ra đại lộ đô thị.`, 'INFO');
+      move.currentSpeed = 0;
+      state.currentStepDescription = `Xe [${entity.cardId}] đã xuất bãi thành công. Hệ thống sẵn sàng cho lượt tiếp theo.`;
+      addLog('GATE', `Xe [${entity.cardId}] đã rời khỏi bãi xe qua đường lớn. Phiên gửi xe kết thúc.`, 'SUCCESS');
+      if (state.mode === 'HARDWARE') {
+        sendHardwareCommand('CLEAR_EXIT_UID', { card_id: entity.cardId, turn_id: move.turnId || this.currentCabinTurnId });
+      }
+      this.pendingExitAssignment = null;
+      this.currentCabinTurnId = '';
+      notifyStateChange();
     }
-
-    notifyStateChange();
   }
 
   public getActiveMovements(): Map<string, VehicleMovementState> {

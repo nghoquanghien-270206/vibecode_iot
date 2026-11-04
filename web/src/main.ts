@@ -9,6 +9,16 @@ document.addEventListener('DOMContentLoaded', () => {
   const container = document.getElementById('webgl-container')!;
   const city3D = new CityParking3D(container);
 
+  // 1.1 Đăng ký sự kiện tương tác trực tiếp 3D (Click máy cấp thẻ & trụ trả thẻ cabin)
+  city3D.onDispenserClick = () => {
+    const cardId = (document.getElementById('nfc-card-id') as HTMLInputElement)?.value.trim() || 'CARD_VIP_01';
+    dispatchNFCTap(cardId);
+  };
+
+  city3D.onExitPostClick = () => {
+    parkingController.tapNfcCardAtExit();
+  };
+
   // 2. Khởi tạo kết nối MQTT lắng nghe vi điều khiển ESP32
   initMQTT();
 
@@ -52,7 +62,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', () => {
       camBtns.forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
-      const viewType = (btn as HTMLElement).dataset.view as 'isometric' | 'gate' | 'top';
+      const viewType = (btn as HTMLElement).dataset.view as 'isometric' | 'dispenser' | 'cabin' | 'top' | 'gate' | 'entry_rear' | 'exit_rear';
       city3D.setViewPreset(viewType);
     });
   });
@@ -114,6 +124,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const slotButtons = document.querySelectorAll('.btn-slot-select');
   const btnCarExit = document.getElementById('btn-car-exit') as HTMLButtonElement;
   const btnTapExit = document.getElementById('btn-tap-exit') as HTMLButtonElement;
+  const btnConfirmPayment = document.getElementById('btn-confirm-payment') as HTMLButtonElement;
 
   slotButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -132,6 +143,11 @@ document.addEventListener('DOMContentLoaded', () => {
   // BƯỚC 4: Quẹt thẻ ra & thanh toán
   btnTapExit.addEventListener('click', () => {
     parkingController.tapNfcCardAtExit();
+  });
+
+  // BƯỚC 5: Xác nhận thu tiền (Mở Barie)
+  btnConfirmPayment?.addEventListener('click', () => {
+    parkingController.confirmPayment();
   });
 
   // ==========================================
@@ -237,7 +253,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const hwText = document.getElementById('hw-text')!;
     if (curState.isHardwareActive) {
       hwDot.className = 'conn-dot online';
-      hwText.textContent = Date.now() - curState.lastHardwareTelemetryTime > 5000 ? 'ESP32 chậm phản hồi' : 'ESP32 Online';
+      if (curState.isHardwareSlow) {
+        hwDot.className = 'conn-dot slow';
+        hwText.textContent = 'ESP32 chậm phản hồi (>4.5s)';
+        hwText.style.color = '#f59e0b';
+      } else {
+          hwText.textContent = 'ESP32 Online';
+        hwText.style.color = '#10b981';
+      }
+      return;
       hwText.style.color = '#10b981';
     } else {
       hwDot.className = 'conn-dot';
@@ -259,10 +283,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const hasCarWaitingAtGate = curState.activeVehicles.some((v) => v.phase === 'WAITING_FOR_NFC');
     const isCarApproaching = curState.activeVehicles.some((v) => v.phase === 'APPROACHING_GATE');
     btnCarApproach.disabled = hasCarWaitingAtGate || isCarApproaching || curState.emergency;
-    btnTapNfc.disabled = !hasCarWaitingAtGate || curState.emergency;
+    const isDispensing = curState.dispenserState.status === 'PRESSING' || curState.dispenserState.status === 'DISPENSING';
+    btnTapNfc.disabled = !hasCarWaitingAtGate || curState.emergency || isDispensing;
 
     const hasCarWaitingAtExit = curState.activeVehicles.some((v) => v.phase === 'WAITING_EXIT_NFC');
-    btnTapExit.disabled = !hasCarWaitingAtExit || curState.emergency;
+    const isExitApproved = curState.exitTotemState.status === 'APPROVED';
+    const isWaitingPayment = curState.exitTotemState.status === 'WAITING_PAYMENT';
+    btnTapExit.disabled = !hasCarWaitingAtExit || curState.emergency || isExitApproved || isWaitingPayment;
+    if (btnConfirmPayment) {
+      btnConfirmPayment.disabled = !isWaitingPayment || curState.emergency;
+    }
 
     // Cập nhật trạng thái các slot buttons
     (['A1', 'A2', 'B1', 'B2'] as SlotId[]).forEach((slotId) => {

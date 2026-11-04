@@ -305,6 +305,11 @@ body, html {
   box-shadow: 0 0 6px var(--success);
 }
 
+.conn-dot.slow {
+  background: var(--warning);
+  box-shadow: 0 0 6px var(--warning);
+}
+
 /* CAMERA TOOLBAR */
 .camera-toolbar {
   position: absolute;

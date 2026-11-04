@@ -11,6 +11,7 @@ const TOPIC_COMMANDS = 'hcmus/iot/smartparking/commands';
 let client: mqtt.MqttClient | null = null;
 const pending = new Map<string, { command: string; timer: ReturnType<typeof setTimeout> }>();
 let sequence = 0;
+
 function acknowledge(data: any) {
   const id = data.request_id;
   const entry = pending.get(id);
@@ -19,7 +20,6 @@ function acknowledge(data: any) {
   pending.delete(id);
   addLog('SYS', data.reason || `Đã nhận phản hồi ${entry.command} (${id}).`, data.accepted === false ? 'WARNING' : 'SUCCESS');
 }
-
 
 export function initMQTT() {
   if (client) return;
@@ -35,12 +35,17 @@ export function initMQTT() {
       addLog('SYS', `ESP32 chưa xác nhận ${command} sau 10 giây. Kiểm tra Wokwi/Serial; không tự coi lệnh thành công.`, 'WARNING');
     }, 10000);
     pending.set(request_id, { command, timer });
-    const destination = command === 'SCAN_NFC' || command === 'VEHICLE_CLEARED' ? 'hcmus/iot/smartparking/requests' : TOPIC_COMMANDS;
+
+    // Các lệnh yêu cầu nghiệp vụ đưa về topic requests, lệnh phần cứng gửi vào commands
+    const isRequest = command === 'SCAN_NFC' || command === 'DISPENSE_CARD' || command === 'VEHICLE_CLEARED' || command === 'CONFIRM_PAYMENT' || command === 'CANCEL_PAYMENT';
+    const destination = isRequest ? 'hcmus/iot/smartparking/requests' : TOPIC_COMMANDS;
+
     client.publish(destination, JSON.stringify({ ...payload, request_id }), { qos: 0, retain: false }, err => {
       if (err) { clearTimeout(timer); pending.delete(request_id); addLog('SYS', `Gửi ${command} thất bại: ${err.message}`, 'DANGER'); }
     });
     addLog('SYS', `Đã gửi ${command}, đang chờ ESP32 xác nhận.`, 'INFO');
   });
+
   window.setInterval(() => notifyStateChange(), 1000);
   const clientId = 'SmartParking_Web3D_' + Math.random().toString(16).substring(2, 8);
   addLog('SYS', `Đang kết nối Broker ${MQTT_BROKER_URL}...`, 'INFO');
@@ -71,29 +76,22 @@ export function initMQTT() {
       try {
         const data = JSON.parse(payload.toString());
         if (!data || typeof data !== 'object') return;
+
+        // XỬ LÝ SỰ KIỆN TỨC THỜI (TOPIC_EVENTS):
+        // QUY TẮC MỤC 4 (PROMPT 2C): Chỉ telemetry ESP32 hợp lệ trên kênh TOPIC_STATUS được làm mới heartbeat online.
+        // Sự kiện và ACK từ Node-RED / ESP32 KHÔNG được cập nhật lastHardwareTelemetryTime!
         if (topic === TOPIC_EVENTS && typeof data.event === 'string') {
-          state.lastHardwareTelemetryTime = Date.now();
-          if (data.event === 'COMMAND_ACK') acknowledge(data);
-          else {
-            acknowledge(data);
-            handleHardwareEvent(data);
-          }
+          acknowledge(data);
+          handleHardwareEvent(data);
           notifyStateChange();
           return;
         }
 
-        if (topic !== TOPIC_STATUS || typeof data.barrier_open !== 'boolean' || !data.slots) {
-          if (topic === TOPIC_EVENTS) handleHardwareEvent(data);
-          return;
-        }
-        // Cập nhật timestamp telemetry phần cứng bất cứ khi nào nhận được tin nhắn
-        state.lastHardwareTelemetryTime = Date.now();
-        state.isHardwareActive = true;
-
-        if (topic === TOPIC_STATUS) {
+        // XỬ LÝ TELEMETRY TRẠNG THÁI (TOPIC_STATUS):
+        if (topic === TOPIC_STATUS && typeof data.barrier_open === 'boolean' && data.slots) {
+          state.lastHardwareTelemetryTime = Date.now();
+          state.isHardwareActive = true;
           handleHardwareStatus(data);
-        } else if (topic === TOPIC_EVENTS) {
-          handleHardwareEvent(data);
         }
       } catch (e) {
         console.error('Lỗi giải mã gói tin MQTT:', e);

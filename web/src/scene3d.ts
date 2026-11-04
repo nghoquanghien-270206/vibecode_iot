@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { state, SlotId } from './state';
-import { parkingController } from './parkingController';
+import { parkingController, VehicleMovementState } from './parkingController';
 import { PARKING_SPECS, PARKING_SLOTS, ParkingSlotConfig } from './parkingConfig';
 
 interface Car3DMeshBundle {
@@ -11,6 +11,31 @@ interface Car3DMeshBundle {
   bodyMesh: THREE.Mesh;
   reverseLightMat: THREE.MeshStandardMaterial;
   debugFootprint?: THREE.LineSegments;
+  driverWindowMesh: THREE.Mesh;
+  driverArmGroup: THREE.Group;
+  sleeveMesh: THREE.Mesh;
+  handMesh: THREE.Mesh;
+  heldCardMesh: THREE.Mesh;
+}
+
+function createLabelCanvasTexture(text: string, bgColor: string, textColor: string, width = 256, height = 64): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = textColor;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, width - 4, height - 4);
+  ctx.fillStyle = textColor;
+  ctx.font = 'bold 22px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, width / 2, height / 2);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.minFilter = THREE.LinearFilter;
+  return texture;
 }
 
 export class CityParking3D {
@@ -22,21 +47,48 @@ export class CityParking3D {
   private animationId: number = 0;
   private lastFrameTime: number = performance.now();
 
-  // Cần chắn Barie cơ khí
-  private outerBoom: THREE.Group | null = null;
-  private water: THREE.Points | null = null;
+  // Cần chắn Barie cơ khí gập
   private barrierPivot: THREE.Group | null = null;
+  private outerBoom: THREE.Group | null = null;
 
   // Đèn còi báo động khẩn cấp
   private alarmBeacon: THREE.PointLight | null = null;
   private alarmMesh: THREE.Mesh | null = null;
   private fireParticles: THREE.Points | null = null;
+  private water: THREE.Points | null = null;
 
   // Dữ liệu đèn LED chỉ thị 4 ô đỗ
   private slotsData: Record<SlotId, {
     indicatorLight: THREE.PointLight;
     indicatorMesh: THREE.Mesh;
   }> = {} as any;
+
+  // Thiết bị kiểm soát cổng làn vào / ra
+  private dispenserGroup: THREE.Group | null = null;
+  private dispenserButtonMesh: THREE.Mesh | null = null;
+  private dispenserButtonTarget: THREE.Object3D | null = null;
+  private dispenserCardMesh: THREE.Mesh | null = null;
+  private dispenserCardSlotTarget: THREE.Object3D | null = null;
+  private dispenserBeaconLight: THREE.PointLight | null = null;
+  private dispenserScreenMesh: THREE.Mesh | null = null;
+
+  private exitTotemGroup: THREE.Group | null = null;
+  private exitTotemTargetMesh: THREE.Mesh | null = null;
+  private exitTotemBeaconLight: THREE.PointLight | null = null;
+  private exitTotemScreenMesh: THREE.Mesh | null = null;
+
+  // Cụm Camera CAM_IN và CAM_OUT
+  private camInGroup: THREE.Group | null = null;
+  private camOutGroup: THREE.Group | null = null;
+
+  // Raycaster tương tác click chuột
+  private raycaster = new THREE.Raycaster();
+  private mouse = new THREE.Vector2();
+  private interactiveObjects: THREE.Object3D[] = [];
+
+  // Callbacks tương tác từ click 3D
+  public onDispenserClick?: () => void;
+  public onExitPostClick?: () => void;
 
   // Quản lý Mesh xe 3D
   private carMeshes: Map<string, Car3DMeshBundle> = new Map();
@@ -54,10 +106,10 @@ export class CityParking3D {
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
-    // 1. Scene & Môi trường đô thị
+    // 1. Scene & Môi trường hầm xe
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x090b10);
-    this.scene.fog = new THREE.FogExp2(0x090b10, 0.012);
+    this.scene.background = new THREE.Color(0x0a0e17);
+    this.scene.fog = new THREE.FogExp2(0x0a0e17, 0.012);
 
     this.camera = new THREE.PerspectiveCamera(45, width / height, 0.5, 300);
     this.camera.position.set(22, 26, 28);
@@ -77,9 +129,9 @@ export class CityParking3D {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.06;
     this.controls.target.set(0, 1.2, 3.0);
-    this.controls.minDistance = 6;
-    this.controls.maxDistance = 75;
-    this.controls.maxPolarAngle = Math.PI / 2.05;
+    this.controls.minDistance = 4;
+    this.controls.maxDistance = 80;
+    this.controls.maxPolarAngle = Math.PI / 2.02;
 
     // 3. Xây dựng môi trường không gian
     this.setupLighting();
@@ -89,7 +141,11 @@ export class CityParking3D {
     this.buildGarage();
     this.buildFireSmokeEffect();
 
-    // 4. Bắt đầu Render Loop
+    // 4. Lắng nghe tương tác Raycaster
+    this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown);
+    this.renderer.domElement.addEventListener('pointermove', this.onPointerMove);
+
+    // 5. Bắt đầu Render Loop
     this.animate = this.animate.bind(this);
     this.animationId = requestAnimationFrame(this.animate);
 
@@ -100,33 +156,33 @@ export class CityParking3D {
   // ÁNH SÁNG & ĐÔ THỊ
   // ==========================================
   private setupLighting() {
-    const ambient = new THREE.HemisphereLight(0x94a3b8, 0x0f172a, 1.3);
+    const ambient = new THREE.HemisphereLight(0x94a3b8, 0x0f172a, 1.2);
     this.scene.add(ambient);
 
-    const mainSun = new THREE.DirectionalLight(0xf8fafc, 2.2);
-    mainSun.position.set(30, 50, 20);
+    const mainSun = new THREE.DirectionalLight(0xf8fafc, 1.8);
+    mainSun.position.set(25, 45, 20);
     mainSun.castShadow = true;
     mainSun.shadow.mapSize.width = 1024;
     mainSun.shadow.mapSize.height = 1024;
     mainSun.shadow.camera.near = 0.5;
-    mainSun.shadow.camera.far = 150;
-    mainSun.shadow.camera.left = -25;
-    mainSun.shadow.camera.right = 25;
-    mainSun.shadow.camera.top = 25;
-    mainSun.shadow.camera.bottom = -25;
+    mainSun.shadow.camera.far = 120;
+    mainSun.shadow.camera.left = -20;
+    mainSun.shadow.camera.right = 20;
+    mainSun.shadow.camera.top = 22;
+    mainSun.shadow.camera.bottom = -22;
     mainSun.shadow.bias = -0.0003;
     this.scene.add(mainSun);
 
     const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.4);
-    fillLight.position.set(-25, 20, -25);
+    fillLight.position.set(-20, 15, -20);
     this.scene.add(fillLight);
   }
 
   private buildGroundAndRoads() {
     const groundGeo = new THREE.PlaneGeometry(100, 100);
     const groundMat = new THREE.MeshStandardMaterial({
-      color: 0x0f141f,
-      roughness: 0.9,
+      color: 0x090d16,
+      roughness: 0.95,
       metalness: 0.1
     });
     const ground = new THREE.Mesh(groundGeo, groundMat);
@@ -158,21 +214,21 @@ export class CityParking3D {
     centerLine2.position.set(0.15, 0.16, 2.0);
     this.scene.add(centerLine2);
 
-    // Vạch DỪNG STOP trước cổng vào (Làn vào: X = ENTRY_LANE_X = -1.8, Z = 14.5)
-    const entryStopLine = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.4), lineMat);
+    // Vạch DỪNG STOP trước máy phát thẻ (Làn vào: X = -1.8, Z = 15.8)
+    const entryStopLine = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.45), lineMat);
     entryStopLine.rotation.x = -Math.PI / 2;
-    entryStopLine.position.set(PARKING_SPECS.ENTRY_LANE_X, 0.17, 14.5);
+    entryStopLine.position.set(PARKING_SPECS.ENTRY_LANE_X, 0.17, PARKING_SPECS.ENTRY_STOP_Z);
     this.scene.add(entryStopLine);
 
-    // Vạch DỪNG STOP tại cổng ra (Làn ra: X = EXIT_LANE_X = 1.8, Z = 11.4)
-    const exitStopLine = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.4), lineMat);
+    // Vạch DỪNG STOP tại cổng ra sát cabin (Làn ra: X = 1.8, Z = 11.2)
+    const exitStopLine = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.45), lineMat);
     exitStopLine.rotation.x = -Math.PI / 2;
-    exitStopLine.position.set(PARKING_SPECS.EXIT_LANE_X, 0.17, 11.4);
+    exitStopLine.position.set(PARKING_SPECS.EXIT_LANE_X, 0.17, 11.2);
     this.scene.add(exitStopLine);
 
     // Mũi tên sơn chỉ hướng làn đường
-    this.drawArrowSymbol(PARKING_SPECS.ENTRY_LANE_X, 18.0, Math.PI);
-    this.drawArrowSymbol(PARKING_SPECS.EXIT_LANE_X, 18.0, 0);
+    this.drawArrowSymbol(PARKING_SPECS.ENTRY_LANE_X, 18.2, Math.PI);
+    this.drawArrowSymbol(PARKING_SPECS.EXIT_LANE_X, 18.2, 0);
   }
 
   private drawArrowSymbol(x: number, z: number, rotY: number) {
@@ -185,18 +241,20 @@ export class CityParking3D {
     stem.rotation.x = -Math.PI / 2;
     arrowGroup.add(stem);
 
-    const head = new THREE.Mesh(new THREE.ConeGeometry(0.6, 0.9, 3), lineMat);
-    head.rotation.x = -Math.PI / 2;
-    head.rotation.z = Math.PI;
-    head.position.set(0, 0, 1.3);
+    const headGeo = new THREE.BufferGeometry();
+    const vertices = new Float32Array([
+      -0.65, 0, -1.0,
+       0.65, 0, -1.0,
+       0.0,  0, -2.1
+    ]);
+    headGeo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+    headGeo.computeVertexNormals();
+    const head = new THREE.Mesh(headGeo, lineMat);
     arrowGroup.add(head);
 
     this.scene.add(arrowGroup);
   }
 
-  // ==========================================
-  // XÂY DỰNG 4 Ô ĐỖ XE TỪ CẤU HÌNH DUY NHẤT PARKING_SLOTS
-  // ==========================================
   private buildParkingBays() {
     const lineMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
     const wheelStopMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.6 });
@@ -207,40 +265,33 @@ export class CityParking3D {
 
       const stallGroup = new THREE.Group();
       stallGroup.position.set(slot.center.x, 0.16, slot.center.z);
-      // Stall A1/A2 mở về phía +X (hướng làn giữa), Stall B1/B2 mở về phía -X
       stallGroup.rotation.y = isLeft ? 0 : Math.PI;
 
-      const w = slot.length; // 5.6m theo X
-      const l = slot.width;  // 3.2m theo Z
+      const w = slot.length;
+      const l = slot.width;
 
-      // Vạch sơn biên trên (z = -l/2)
       const lineTop = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.12), lineMat);
       lineTop.rotation.x = -Math.PI / 2;
       lineTop.position.set(0, 0.01, -l / 2);
       stallGroup.add(lineTop);
 
-      // Vạch sơn biên dưới (z = +l/2)
       const lineBottom = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.12), lineMat);
       lineBottom.rotation.x = -Math.PI / 2;
       lineBottom.position.set(0, 0.01, l / 2);
       stallGroup.add(lineBottom);
 
-      // Vạch chặn đuôi ô (x = -w/2)
       const lineBack = new THREE.Mesh(new THREE.PlaneGeometry(0.12, l), lineMat);
       lineBack.rotation.x = -Math.PI / 2;
       lineBack.position.set(-w / 2, 0.01, 0);
       stallGroup.add(lineBack);
 
-      // Gờ chặn bánh xe cao su công nghiệp
       const wheelStop = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 2.2), wheelStopMat);
       wheelStop.position.set(-w / 2 + 1.1, 0.08, 0);
       wheelStop.castShadow = true;
       stallGroup.add(wheelStop);
 
-      // Nhãn tên ô đỗ
       this.drawStallText(stallGroup, id, -w / 2 + 2.0, 0);
 
-      // Trụ đèn LED chỉ thị trạng thái
       const pole = new THREE.Mesh(
         new THREE.CylinderGeometry(0.05, 0.05, 3.4, 12),
         new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8 })
@@ -294,13 +345,14 @@ export class CityParking3D {
   }
 
   // ==========================================
-  // BỐT BẢO VỆ & CỔNG BARIE TỰ ĐỘNG
+  // BỐT BẢO VỆ, CỔNG BARIE GẬP, MÁY PHÁT & TRỤ TRẢ THẺ
   // ==========================================
   private buildSecurityBoothAndGate() {
     const gateZ = PARKING_SPECS.GATE_Z;
 
+    // 1. Cabin bảo vệ tại (4.6, 0, 12.3)
     const boothGroup = new THREE.Group();
-    boothGroup.position.set(4.6, 0, gateZ - 0.5);
+    boothGroup.position.set(PARKING_SPECS.CABIN_POS.x, 0, PARKING_SPECS.CABIN_POS.z);
 
     const booth = new THREE.Mesh(
       new THREE.BoxGeometry(2.4, 2.8, 3.0),
@@ -323,24 +375,34 @@ export class CityParking3D {
     roof.position.y = 2.9;
     boothGroup.add(roof);
 
+    // Cửa sổ giao dịch hướng ra làn xe (+X nhìn ra làn ra)
+    const serviceWindow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.2, 0.9),
+      new THREE.MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.7 })
+    );
+    serviceWindow.rotation.y = -Math.PI / 2;
+    serviceWindow.position.set(-1.22, 1.5, 0);
+    boothGroup.add(serviceWindow);
+
     this.scene.add(boothGroup);
 
-    // Trụ Barie tự động màu vàng công nghiệp
+    // 2. Trụ Barie tự động màu vàng công nghiệp tại (-3.4, 0.8, gateZ)
     const cabinet = new THREE.Mesh(
       new THREE.BoxGeometry(0.7, 1.6, 0.7),
       new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, metalness: 0.5 })
     );
-    cabinet.position.set(-3.4, 0.8, gateZ);
+    cabinet.position.set(PARKING_SPECS.BARRIER_POS.x, 0.8, gateZ);
     cabinet.castShadow = true;
     this.scene.add(cabinet);
 
-    // Cần chắn Barie cơ học quay quanh trục Z
+    // 3. Cơ cấu Barie gập: Đoạn gốc L1 = 1.6m, Đoạn ngoài L2 = 5.2m
     this.barrierPivot = new THREE.Group();
-    this.barrierPivot.position.set(-3.4, 1.4, gateZ);
+    this.barrierPivot.position.set(PARKING_SPECS.BARRIER_POS.x, PARKING_SPECS.BARRIER_POS.y, gateZ);
 
     this.outerBoom = new THREE.Group();
     this.outerBoom.position.x = 1.6;
     this.barrierPivot.add(this.outerBoom);
+
     const addSegment = (parent: THREE.Group, length: number) => {
       const arm = new THREE.Mesh(
         new THREE.CylinderGeometry(0.07, 0.07, length, 16),
@@ -349,6 +411,7 @@ export class CityParking3D {
       arm.rotation.z = Math.PI / 2;
       arm.position.x = length / 2;
       parent.add(arm);
+
       for (let x = 0.4; x < length - 0.2; x += 0.8) {
         const stripe = new THREE.Mesh(
           new THREE.CylinderGeometry(0.074, 0.074, 0.28, 16),
@@ -359,6 +422,7 @@ export class CityParking3D {
         parent.add(stripe);
       }
     };
+
     addSegment(this.barrierPivot, 1.6);
     addSegment(this.outerBoom, 5.2);
     this.outerBoom.add(new THREE.Mesh(new THREE.SphereGeometry(0.12), new THREE.MeshStandardMaterial({ color: 0x64748b })));
@@ -369,45 +433,280 @@ export class CityParking3D {
       new THREE.SphereGeometry(0.12, 16, 16),
       new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x000000 })
     );
-    this.alarmMesh.position.set(-3.4, 1.7, gateZ);
+    this.alarmMesh.position.set(PARKING_SPECS.BARRIER_POS.x, 1.7, gateZ);
     this.scene.add(this.alarmMesh);
 
     this.alarmBeacon = new THREE.PointLight(0xef4444, 0, 15);
-    this.alarmBeacon.position.set(-3.4, 2.0, gateZ);
+    this.alarmBeacon.position.set(PARKING_SPECS.BARRIER_POS.x, 2.0, gateZ);
     this.scene.add(this.alarmBeacon);
 
-    // Trụ Quẹt Thẻ NFC / RFID
-    const nfcTotem = new THREE.Mesh(
-      new THREE.BoxGeometry(0.4, 1.5, 0.4),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.6 })
-    );
-    nfcTotem.position.set(-3.4, 0.75, gateZ + 2.2);
-    this.scene.add(nfcTotem);
+    // 4. Máy phát thẻ RFID tự động bên làn vào
+    this.buildCardDispenser();
 
-    const nfcScreen = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.28, 0.35),
-      new THREE.MeshBasicMaterial({ color: 0x2563eb })
-    );
-    nfcScreen.position.set(-3.4, 1.1, gateZ + 2.41);
-    this.scene.add(nfcScreen);
+    // 5. Trụ quét / trả thẻ RFID bên làn ra sát cabin
+    this.buildExitTotem();
   }
 
+  // ==========================================
+  // MÁY CẤP THẺ RFID TỰ ĐỘNG (LÀN VÀO - BÊN TRÁI XE)
+  // Tọa độ (-3.25, 0.15, 15.6) ngay cạnh cửa kính tài xế
+  // Nút bấm và khe thẻ được tinh chỉnh cao độ để tay vươn gần ngang qua cửa kính hạ
+  // ==========================================
+  private buildCardDispenser() {
+    const pos = PARKING_SPECS.DISPENSER_POS;
+    this.dispenserGroup = new THREE.Group();
+    this.dispenserGroup.position.set(pos.x, pos.y, pos.z);
+
+    // Đế kim loại gắn sàn
+    const basePlate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.08, 0.55),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.8 })
+    );
+    basePlate.position.y = 0.04;
+    this.dispenserGroup.add(basePlate);
+
+    // Thân trụ máy màu xanh công nghiệp / slate
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 1.52, 0.46),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.65 })
+    );
+    body.position.y = 0.80;
+    this.dispenserGroup.add(body);
+
+    // Mặt thao tác hướng sang +X (hướng trực diện cửa kính xe vào)
+    // Biển hiệu "CẤP THẺ RFID"
+    const signTexture = createLabelCanvasTexture('CẤP THẺ RFID', '#0284c7', '#ffffff', 256, 64);
+    const signPlate = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.42, 0.13),
+      new THREE.MeshBasicMaterial({ map: signTexture })
+    );
+    signPlate.rotation.y = Math.PI / 2;
+    signPlate.position.set(0.235, 1.45, 0);
+    this.dispenserGroup.add(signPlate);
+
+    // Màn hình hiển thị trạng thái LED mini
+    const screenTexture = createLabelCanvasTexture('XIN MỜI BẤM NÚT', '#090d16', '#22c55e', 256, 64);
+    this.dispenserScreenMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.38, 0.11),
+      new THREE.MeshBasicMaterial({ map: screenTexture })
+    );
+    this.dispenserScreenMesh.rotation.y = Math.PI / 2;
+    this.dispenserScreenMesh.position.set(0.235, 1.30, 0);
+    this.dispenserGroup.add(this.dispenserScreenMesh);
+
+    // Nút bấm xanh "LẤY THẺ" nổi bật hình trụ tròn (Cao độ y=1.14 trên trụ -> World Y = 1.29m, gần ngang tầm vai người lái)
+    const btnBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.065, 0.065, 0.02, 24),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.8 })
+    );
+    btnBase.rotation.z = Math.PI / 2;
+    btnBase.position.set(0.235, 1.14, 0);
+    this.dispenserGroup.add(btnBase);
+
+    this.dispenserButtonMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.052, 0.052, 0.035, 24),
+      new THREE.MeshStandardMaterial({
+        color: 0x22c55e,
+        emissive: 0x16a34a,
+        emissiveIntensity: 0.8,
+        roughness: 0.2
+      })
+    );
+    this.dispenserButtonMesh.rotation.z = Math.PI / 2;
+    this.dispenserButtonMesh.position.set(0.255, 1.14, 0);
+    this.dispenserButtonMesh.name = 'BTN_TAKE_CARD';
+    this.dispenserGroup.add(this.dispenserButtonMesh);
+    this.interactiveObjects.push(this.dispenserButtonMesh);
+
+    // Điểm mốc tâm mặt nút bấm để cánh tay tài xế căn tọa độ chạm chuẩn xác
+    this.dispenserButtonTarget = new THREE.Object3D();
+    this.dispenserButtonTarget.position.set(0.275, 1.14, 0);
+    this.dispenserGroup.add(this.dispenserButtonTarget);
+
+    // Nhãn nút bấm
+    const btnLabelTexture = createLabelCanvasTexture('BẤM LẤY THẺ', '#1e293b', '#f8fafc', 160, 40);
+    const btnLabel = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.24, 0.055),
+      new THREE.MeshBasicMaterial({ map: btnLabelTexture, transparent: true })
+    );
+    btnLabel.rotation.y = Math.PI / 2;
+    btnLabel.position.set(0.235, 1.03, 0);
+    this.dispenserGroup.add(btnLabel);
+
+    // Khe nhả thẻ RFID (Card Slot) tại cao độ y=0.90 trên trụ -> World Y = 1.05m
+    const slotRim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.02, 0.03, 0.18),
+      new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.9 })
+    );
+    slotRim.position.set(0.235, 0.90, 0);
+    this.dispenserGroup.add(slotRim);
+
+    // Thẻ RFID trượt ra từ khe
+    const cardGeo = new THREE.BoxGeometry(0.12, 0.005, 0.08);
+    const cardMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.4,
+      roughness: 0.2
+    });
+    this.dispenserCardMesh = new THREE.Mesh(cardGeo, cardMat);
+    this.dispenserCardMesh.position.set(0.235, 0.90, 0);
+    this.dispenserCardMesh.visible = false;
+    this.dispenserGroup.add(this.dispenserCardMesh);
+
+    // Điểm mốc nhận thẻ tại khe nhả để điều khiển bàn tay hạ xuống kẹp thẻ
+    this.dispenserCardSlotTarget = new THREE.Object3D();
+    this.dispenserCardSlotTarget.position.set(0.245 + 0.09, 0.90, 0);
+    this.dispenserGroup.add(this.dispenserCardSlotTarget);
+
+    // Đèn beacon chỉ thị trạng thái đỉnh máy
+    this.dispenserBeaconLight = new THREE.PointLight(0x22c55e, 1.5, 4.0);
+    this.dispenserBeaconLight.position.set(0, 1.62, 0);
+    this.dispenserGroup.add(this.dispenserBeaconLight);
+
+    const beaconMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.06, 0.08, 16),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 0.9 })
+    );
+    beaconMesh.position.set(0, 1.58, 0);
+    this.dispenserGroup.add(beaconMesh);
+
+    this.scene.add(this.dispenserGroup);
+  }
+
+  // ==========================================
+  // TRỤ QUÉT / TRẢ THẺ RFID (LÀN RA - SÁT CABIN BÊN PHẢI)
+  // ==========================================
+  private buildExitTotem() {
+    const pos = PARKING_SPECS.EXIT_TOTEM_POS;
+    this.exitTotemGroup = new THREE.Group();
+    this.exitTotemGroup.position.set(pos.x, pos.y, pos.z);
+
+    // Đế gắn sàn
+    const basePlate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.48, 0.08, 0.48),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.8 })
+    );
+    basePlate.position.y = 0.04;
+    this.exitTotemGroup.add(basePlate);
+
+    // Thân trụ màu xám đậm
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.38, 1.40, 0.38),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.6 })
+    );
+    body.position.y = 0.74;
+    this.exitTotemGroup.add(body);
+
+    // Mặt thao tác hướng sang -X (hướng trực diện cửa xe làn ra)
+    const signTexture = createLabelCanvasTexture('TRẢ THẺ RFID', '#ea580c', '#ffffff', 256, 64);
+    const signPlate = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.34, 0.12),
+      new THREE.MeshBasicMaterial({ map: signTexture })
+    );
+    signPlate.rotation.y = -Math.PI / 2;
+    signPlate.position.set(-0.195, 1.30, 0);
+    this.exitTotemGroup.add(signPlate);
+
+    // Vùng quẹt thẻ cảm ứng không tiếp xúc (Target pad) ngang tầm cửa xe (World Y = 1.15m)
+    const padBorder = new THREE.Mesh(
+      new THREE.BoxGeometry(0.015, 0.28, 0.28),
+      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8 })
+    );
+    padBorder.position.set(-0.195, 1.00, 0);
+    this.exitTotemGroup.add(padBorder);
+
+    this.exitTotemTargetMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.24, 0.24),
+      new THREE.MeshStandardMaterial({
+        color: 0x0284c7,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.6,
+        roughness: 0.3
+      })
+    );
+    this.exitTotemTargetMesh.rotation.y = -Math.PI / 2;
+    this.exitTotemTargetMesh.position.set(-0.205, 1.00, 0);
+    this.exitTotemTargetMesh.name = 'EXIT_RFID_POST';
+    this.exitTotemGroup.add(this.exitTotemTargetMesh);
+    this.interactiveObjects.push(this.exitTotemTargetMesh);
+
+    // Màn hình hiển thị cước phí / trạng thái
+    const screenTexture = createLabelCanvasTexture('QUÉT THẺ RA', '#090d16', '#38bdf8', 256, 64);
+    this.exitTotemScreenMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.32, 0.1),
+      new THREE.MeshBasicMaterial({ map: screenTexture })
+    );
+    this.exitTotemScreenMesh.rotation.y = -Math.PI / 2;
+    this.exitTotemScreenMesh.position.set(-0.195, 0.76, 0);
+    this.exitTotemGroup.add(this.exitTotemScreenMesh);
+
+    // Đèn beacon 3 trạng thái đỉnh trụ
+    this.exitTotemBeaconLight = new THREE.PointLight(0x38bdf8, 1.2, 4.0);
+    this.exitTotemBeaconLight.position.set(0, 1.52, 0);
+    this.exitTotemGroup.add(this.exitTotemBeaconLight);
+
+    const beaconMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.055, 0.08, 16),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.8 })
+    );
+    beaconMesh.position.set(0, 1.48, 0);
+    this.exitTotemGroup.add(beaconMesh);
+
+    this.scene.add(this.exitTotemGroup);
+  }
+
+  // Getter tọa độ thế giới các đích tương tác
+  public getDispenserButtonWorldPos(out = new THREE.Vector3()): THREE.Vector3 {
+    if (this.dispenserButtonTarget) {
+      this.dispenserButtonTarget.getWorldPosition(out);
+    } else {
+      out.set(-2.975, 1.29, 15.60);
+    }
+    return out;
+  }
+
+  public getDispenserSlotWorldPos(out = new THREE.Vector3()): THREE.Vector3 {
+    if (this.dispenserCardSlotTarget) {
+      this.dispenserCardSlotTarget.getWorldPosition(out);
+    } else {
+      out.set(-2.915, 1.05, 15.60);
+    }
+    return out;
+  }
+
+  public getExitTotemTargetWorldPos(out = new THREE.Vector3()): THREE.Vector3 {
+    if (this.exitTotemTargetMesh) {
+      this.exitTotemTargetMesh.getWorldPosition(out);
+    } else {
+      out.set(3.045, 1.15, 10.60);
+    }
+    return out;
+  }
+
+  // ==========================================
+  // HẦM XE, TUYẾN ỐNG TRẦN, MQ-2 VÀ CỤM CAMERA
+  // ==========================================
   private buildGarage() {
     const concrete = new THREE.MeshStandardMaterial({ color: 0x475569 });
     const pipe = new THREE.MeshStandardMaterial({ color: 0xc2413b });
     const device = new THREE.MeshStandardMaterial({ color: 0xf59e0b });
     const lamp = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+
     const box = (size: [number, number, number], pos: [number, number, number], material: THREE.Material) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
       mesh.position.set(...pos);
       this.scene.add(mesh);
       return mesh;
     };
-    // Cutaway leaves the approach and most of the ceiling visible from above.
+
+    // Vách và mặt cắt hầm xe (thông thủy 3.6m, mặt dưới trần Y = 3.75m)
     box([26, 3.6, 0.22], [0, 1.95, -16], concrete);
     box([0.22, 3.6, 36], [-13, 1.95, 2], concrete);
     box([0.22, 3.6, 36], [13, 1.95, 2], concrete);
     box([26, 0.2, 5], [0, 3.85, -13.5], concrete);
+
+    // Tuyến ống PCCC treo trần Y = 3.4m, nhánh WA (-7.5) và WB (7.5)
     box([15, 0.12, 0.12], [0, 3.4, -12], pipe);
     const heads: Array<[number, number]> = [];
     for (const x of [-7.5, 7.5]) {
@@ -417,23 +716,26 @@ export class CityParking3D {
         heads.push([x, z]);
       }
     }
+
+    // Đèn tuýp LED gắn trần
     for (const x of [-4, 4]) {
       for (const z of [-10, -2, 6, 14]) {
         box([1.8, 0.08, 0.22], [x, 3.58, z], lamp);
       }
     }
+
+    // Cảm biến khói MQ-2 giả lập tại (0, 3.5, -0.25)
     box([0.28, 0.16, 0.28], [0, 3.5, -0.25], device).name = 'MQ-2';
-    for (const [name, x, z, targetX, targetZ] of [
-      ['CAM_IN', -4, 8.5, -1.8, 13.5],
-      ['CAM_OUT', 4, 17.5, 1.8, 12.5]
-    ] as const) {
-      const camera = box([0.28, 0.2, 0.42], [x, 2, z], device);
-      camera.name = name;
-      camera.lookAt(targetX, 0.6, targetZ);
-    }
+
+    // Cặp vạch cảm biến quang cổng S1 (16.8) và S2 (9.3)
     for (const [name, z] of [['S1', 16.8], ['S2', 9.3]] as const) {
       box([5.8, 0.012, 0.04], [0, 0.17, z], device).name = name;
     }
+
+    // Dựng hai cụm camera an ninh riêng biệt CAM_IN và CAM_OUT
+    this.buildSurveillanceCameras();
+
+    // Hạt nước chữa cháy
     const drops = new Float32Array(heads.length * 48 * 3);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(drops, 3));
@@ -442,6 +744,100 @@ export class CityParking3D {
     this.water.visible = false;
     this.water.frustumCulled = false;
     this.scene.add(this.water);
+  }
+
+  // ==========================================
+  // CỤM CAMERA AN NINH CAM_IN & CAM_OUT
+  // Mỗi cụm gồm: chân đế, thanh đứng, tay đỡ và thân camera
+  // ==========================================
+  private buildSurveillanceCameras() {
+    const createCamAssembly = (
+      x: number,
+      y: number,
+      z: number,
+      targetX: number,
+      targetY: number,
+      targetZ: number,
+      name: string
+    ) => {
+      const group = new THREE.Group();
+      group.name = name;
+
+      // 1. Chân đế gắn sàn (Base flange)
+      const base = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.22, 0.05, 16),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8 })
+      );
+      base.position.set(x, 0.175, z);
+      group.add(base);
+
+      // 2. Cột đứng (Vertical Pole) cao 2.05m
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.04, y - 0.15, 16),
+        new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.75 })
+      );
+      pole.position.set(x, (y + 0.15) / 2, z);
+      group.add(pole);
+
+      // 3. Tay đỡ ngang (Horizontal Bracket Arm)
+      const arm = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.03, 0.03, 0.35, 12),
+        new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7 })
+      );
+      arm.rotation.z = Math.PI / 2;
+      arm.position.set(x > 0 ? x - 0.15 : x + 0.15, y, z);
+      group.add(arm);
+
+      // 4. Thân camera an ninh (CCTV Bullet Camera)
+      const camHead = new THREE.Group();
+      camHead.position.set(x, y, z);
+
+      // Vỏ thân camera hình trụ
+      const camBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, 0.32, 16),
+        new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.3, metalness: 0.5 })
+      );
+      camBody.rotation.x = Math.PI / 2;
+      camHead.add(camBody);
+
+      // Mái che nắng mưa (Sunshield hood)
+      const hood = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.09, 0.09, 0.28, 16, 1, true, 0, Math.PI),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 })
+      );
+      hood.rotation.x = Math.PI / 2;
+      hood.position.set(0, 0.04, 0.02);
+      camHead.add(hood);
+
+      // Ống kính phản quang đen bóng
+      const lens = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.065, 0.065, 0.03, 16),
+        new THREE.MeshBasicMaterial({ color: 0x090d16 })
+      );
+      lens.rotation.x = Math.PI / 2;
+      lens.position.set(0, 0, 0.17);
+      camHead.add(lens);
+
+      // Đèn LED chỉ thị nguồn xanh lá
+      const led = new THREE.Mesh(
+        new THREE.SphereGeometry(0.015, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0x22c55e })
+      );
+      led.position.set(0, 0.06, -0.15);
+      camHead.add(led);
+
+      camHead.lookAt(targetX, targetY, targetZ);
+      group.add(camHead);
+
+      this.scene.add(group);
+      return group;
+    };
+
+    // CAM_IN: (-4, 2, 8.5) nhìn về biển số xe vào (-1.8, 0.6, 13.5)
+    this.camInGroup = createCamAssembly(-4.0, 2.0, 8.5, -1.8, 0.6, 13.5, 'CAM_IN');
+
+    // CAM_OUT: (4, 2, 17.5) nhìn về biển số xe ra (1.8, 0.6, 11.5)
+    this.camOutGroup = createCamAssembly(4.0, 2.0, 17.5, 1.8, 0.6, 11.5, 'CAM_OUT');
   }
 
   private updateWater(now: number) {
@@ -485,7 +881,7 @@ export class CityParking3D {
   }
 
   // ==========================================
-  // DỰNG MÔ HÌNH XE Ô TÔ CHUẨN XÁC THEO HỆ TRỤC LOCAL +Z
+  // DỰNG MÔ HÌNH XE Ô TÔ (KÈM KÍNH HẠ VÀ TAY TÀI XẾ)
   // ==========================================
   private createCarMeshBundle(colorHex: number): Car3DMeshBundle {
     const carGroup = new THREE.Group();
@@ -522,53 +918,95 @@ export class CityParking3D {
     roof.position.set(0, 1.48, -0.2);
     carGroup.add(roof);
 
-    // 4. Đèn pha trước (Tại mũi xe Z = +L/2 = +2.3m)
+    // 4. Cửa kính bên tài xế có thể hạ xuống (Driver Window Pane ở vị trí -X)
+    const windowMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.45,
+      metalness: 0.8
+    });
+    const driverWindowMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.02, 0.38, 0.65),
+      windowMat
+    );
+    driverWindowMesh.position.set(W * 0.44 + 0.01, 1.18, 0.30);
+    carGroup.add(driverWindowMesh);
+
+    // 5. Cánh tay tài xế vươn ra lấy / trả thẻ (Driver Arm Group)
+    const driverArmGroup = new THREE.Group();
+    const shoulderPos = new THREE.Vector3(W * 0.32, 1.05, 0.25);
+    driverArmGroup.position.copy(shoulderPos);
+    driverArmGroup.visible = false;
+
+    // Cánh tay áo (Sleeve) - Trụ nằm dọc trục local +X vươn ra
+    const sleeveGeo = new THREE.CylinderGeometry(0.045, 0.045, 1.0, 16);
+    sleeveGeo.rotateZ(-Math.PI / 2);
+    sleeveGeo.translate(0.5, 0, 0); // Gốc vai tại X=0
+    const sleeveMesh = new THREE.Mesh(
+      sleeveGeo,
+      new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.6 })
+    );
+    driverArmGroup.add(sleeveMesh);
+
+    // Bàn tay (Hand)
+    const handMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.04, 0.09),
+      new THREE.MeshStandardMaterial({ color: 0xe2a785, roughness: 0.5 })
+    );
+    handMesh.position.set(0.35, 0, 0);
+    driverArmGroup.add(handMesh);
+
+    // Thẻ RFID cầm trên tay
+    const heldCardMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.005, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.5 })
+    );
+    heldCardMesh.position.set(0.40, 0, 0);
+    heldCardMesh.visible = false;
+    driverArmGroup.add(heldCardMesh);
+
+    carGroup.add(driverArmGroup);
+
+    // 6. Đèn pha trước
     const headLightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const hlLeft = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.1), headLightMat);
-    hlLeft.position.set(-0.72, 0.6, L / 2);
+    hlLeft.position.set(0.72, 0.6, L / 2);
     carGroup.add(hlLeft);
 
     const hlRight = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.1), headLightMat);
-    hlRight.position.set(0.72, 0.6, L / 2);
+    hlRight.position.set(-0.72, 0.6, L / 2);
     carGroup.add(hlRight);
 
-    const frontSpot = new THREE.SpotLight(0xffffff, 2.0, 12, Math.PI / 6, 0.4);
-    frontSpot.position.set(0, 0.6, L / 2);
-    frontSpot.target.position.set(0, 0.1, 8.0);
-    carGroup.add(frontSpot);
-    carGroup.add(frontSpot.target);
-
-    // 5. Đèn hậu đỏ (Tại đuôi xe Z = -L/2 = -2.3m)
+    // 7. Đèn hậu đỏ
     const tailLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     const tlLeft = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.14, 0.1), tailLightMat);
-    tlLeft.position.set(-0.72, 0.6, -L / 2);
+    tlLeft.position.set(0.72, 0.6, -L / 2);
     carGroup.add(tlLeft);
 
     const tlRight = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.14, 0.1), tailLightMat);
-    tlRight.position.set(0.72, 0.6, -L / 2);
+    tlRight.position.set(-0.72, 0.6, -L / 2);
     carGroup.add(tlRight);
 
-    // 5b. Đèn lùi màu trắng (Tại đuôi xe Z = -L/2 = -2.3m, sáng khi gài số lùi REVERSE)
+    // Đèn lùi màu trắng
     const reverseLightMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: 0x000000,
       roughness: 0.2
     });
     const rlLeft = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 0.1), reverseLightMat);
-    rlLeft.position.set(-0.35, 0.6, -L / 2);
+    rlLeft.position.set(0.35, 0.6, -L / 2);
     carGroup.add(rlLeft);
 
     const rlRight = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 0.1), reverseLightMat);
-    rlRight.position.set(0.35, 0.6, -L / 2);
+    rlRight.position.set(-0.35, 0.6, -L / 2);
     carGroup.add(rlRight);
 
-    // 6. 4 Bánh xe (Trục bánh theo Local X, quay quanh X; Bánh trước có steering pivot quanh Y)
+    // 8. Bánh xe
     const tireGeo = new THREE.CylinderGeometry(PARKING_SPECS.WHEEL_RADIUS, PARKING_SPECS.WHEEL_RADIUS, 0.28, 20);
-    tireGeo.rotateZ(Math.PI / 2); // Trục hình trụ xoay dọc theo trục X
+    tireGeo.rotateZ(Math.PI / 2);
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
 
-    // Trục sau (Z = -WHEELBASE/2 = -1.4m)
-    const halfBase = PARKING_SPECS.WHEELBASE / 2; // 1.4m
+    const halfBase = PARKING_SPECS.WHEELBASE / 2;
     const rearPositions = [
       { x: -0.98, z: -halfBase },
       { x:  0.98, z: -halfBase }
@@ -581,7 +1019,6 @@ export class CityParking3D {
       wheels.push(wheel);
     });
 
-    // Trục trước (Z = +WHEELBASE/2 = +1.4m): Có steering pivot bẻ lái quanh trục Y
     const frontPositions = [
       { x: -0.98, z: halfBase },
       { x:  0.98, z: halfBase }
@@ -599,14 +1036,6 @@ export class CityParking3D {
       wheels.push(wheel);
     });
 
-    // 7. Khung dây footprint debug (khi bật chế độ debug)
-    const footprintGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(W, 0.05, L));
-    const footprintMat = new THREE.LineBasicMaterial({ color: 0x38bdf8 });
-    const debugFootprint = new THREE.LineSegments(footprintGeo, footprintMat);
-    debugFootprint.position.y = 0.05;
-    debugFootprint.visible = this.debugMode;
-    carGroup.add(debugFootprint);
-
     this.scene.add(carGroup);
 
     return {
@@ -615,19 +1044,56 @@ export class CityParking3D {
       steeringPivots,
       bodyMesh: body,
       reverseLightMat,
-      debugFootprint
+      driverWindowMesh,
+      driverArmGroup,
+      sleeveMesh,
+      handMesh,
+      heldCardMesh
     };
   }
 
   // ==========================================
-  // CHẾ ĐỘ DEBUG HIỂN THỊ QUỸ ĐẠO & FOOTPRINT
+  // XỬ LÝ RAYCASTER TƯƠNG TÁC CHUỘT 3D
+  // ==========================================
+  private onPointerDown = (event: MouseEvent) => {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+    this.raycaster.setFromCamera(this.mouse, this.camera);
+    const intersects = this.raycaster.intersectObjects(this.interactiveObjects, true);
+
+    if (intersects.length > 0) {
+      let topHit: THREE.Object3D | null = intersects[0].object;
+      while (topHit && topHit !== this.scene) {
+        if (topHit.name === 'BTN_TAKE_CARD') {
+          this.onDispenserClick?.();
+          return;
+        }
+        if (topHit.name === 'EXIT_RFID_POST') {
+          this.onExitPostClick?.();
+          return;
+        }
+        topHit = topHit.parent;
+      }
+    }
+  };
+
+  private onPointerMove = (event: MouseEvent) => {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+    this.raycaster.setFromCamera(this.mouse, this.camera);
+    const intersects = this.raycaster.intersectObjects(this.interactiveObjects, true);
+    this.renderer.domElement.style.cursor = (intersects.length > 0) ? 'pointer' : 'default';
+  };
+
+  // ==========================================
+  // DEBUG MODE
   // ==========================================
   public toggleDebugMode(): boolean {
     this.debugMode = !this.debugMode;
-
-    for (const bundle of this.carMeshes.values()) {
-      if (bundle.debugFootprint) bundle.debugFootprint.visible = this.debugMode;
-    }
 
     if (!this.debugMode) {
       for (const line of this.debugTrajectoryLines.values()) {
@@ -642,16 +1108,32 @@ export class CityParking3D {
   // ==========================================
   // CHUYỂN GÓC NHÌN CAMERA
   // ==========================================
-  public setViewPreset(preset: 'isometric' | 'gate' | 'top') {
+  public setViewPreset(preset: 'isometric' | 'dispenser' | 'cabin' | 'top' | 'gate' | 'entry_rear' | 'exit_rear') {
     if (preset === 'isometric') {
       this.cameraTargetPos = new THREE.Vector3(22, 26, 28);
       this.cameraLookTarget = new THREE.Vector3(0, 1.2, 3.0);
-    } else if (preset === 'gate') {
-      this.cameraTargetPos = new THREE.Vector3(-5.8, 3.8, 19.5);
-      this.cameraLookTarget = new THREE.Vector3(-1.8, 1.2, 12.8);
+    } else if (preset === 'dispenser') {
+      // Góc nhìn cận cảnh cạnh cửa kính tài xế & máy phát thẻ làn vào
+      this.cameraTargetPos = new THREE.Vector3(-1.1, 1.9, 18.2);
+      this.cameraLookTarget = new THREE.Vector3(-3.25, 1.2, 15.6);
+    } else if (preset === 'cabin') {
+      // Góc nhìn cận cảnh làn ra, trụ trả thẻ RFID và cabin bảo vệ
+      this.cameraTargetPos = new THREE.Vector3(0.6, 1.9, 8.2);
+      this.cameraLookTarget = new THREE.Vector3(3.25, 1.15, 10.6);
     } else if (preset === 'top') {
       this.cameraTargetPos = new THREE.Vector3(0, 38, 0.5);
       this.cameraLookTarget = new THREE.Vector3(0, 0, 0.5);
+    } else if (preset === 'gate') {
+      this.cameraTargetPos = new THREE.Vector3(-5.8, 3.8, 19.5);
+      this.cameraLookTarget = new THREE.Vector3(-1.8, 1.2, 12.8);
+    } else if (preset === 'entry_rear') {
+      // Góc nhìn sau xe vào nhìn cùng hướng tiến -Z: thấy rõ cửa kính trái, tay vươn và máy cấp thẻ
+      this.cameraTargetPos = new THREE.Vector3(-2.3, 1.65, 19.8);
+      this.cameraLookTarget = new THREE.Vector3(-3.0, 1.15, 15.6);
+    } else if (preset === 'exit_rear') {
+      // Góc nhìn sau xe ra nhìn cùng hướng tiến +Z: thấy rõ cửa kính trái, tay cầm thẻ và trụ quét sát cabin
+      this.cameraTargetPos = new THREE.Vector3(2.1, 1.65, 6.2);
+      this.cameraLookTarget = new THREE.Vector3(3.1, 1.15, 10.6);
     }
   }
 
@@ -668,7 +1150,7 @@ export class CityParking3D {
     // 1. Cập nhật động lực học điều phối từ ParkingController
     parkingController.update(dt);
 
-    // 2. Đồng bộ các thực thể xe 3D di chuyển
+    // 2. Đồng bộ các thực thể xe 3D di chuyển & hoạt ảnh tài xế
     const activeMovements = parkingController.getActiveMovements();
     const currentVehicleIds = new Set<string>();
 
@@ -681,16 +1163,13 @@ export class CityParking3D {
         this.carMeshes.set(id, bundle);
       }
 
-      // Cập nhật vị trí & hướng xe đồng bộ từ cùng một mẫu quỹ đạo
       bundle.group.position.set(move.currentPos.x, move.currentPos.y, move.currentPos.z);
       bundle.group.rotation.y = move.currentHeading;
 
-      // Cập nhật góc đánh lái bánh trước (Steering Pivot Y)
       bundle.steeringPivots.forEach((pivot) => {
         pivot.rotation.y = move.steerAngle;
       });
 
-      // Cập nhật góc lăn bánh xe quanh trục X
       bundle.wheels.forEach((wheel) => {
         wheel.rotation.x = move.wheelRotation;
       });
@@ -698,6 +1177,79 @@ export class CityParking3D {
       // Bật đèn lùi khi xe cài số lùi (REVERSE)
       const isReversing = (move.gear === 'REVERSE');
       bundle.reverseLightMat.emissive.setHex(isReversing ? 0xffffff : 0x000000);
+
+      // Cập nhật hoạt ảnh hạ kính xe (hạ sâu 35cm để khoảng hở thoáng đãng)
+      bundle.driverWindowMesh.position.y = 1.18 - move.windowProgress * 0.35;
+
+      // Cập nhật hoạt ảnh vươn tay tài xế
+      if (move.armProgress > 0) {
+        bundle.driverArmGroup.visible = true;
+        const shoulderLocal = new THREE.Vector3(PARKING_SPECS.CAR_WIDTH * 0.32, 1.05, 0.25);
+        const restLocal = new THREE.Vector3(PARKING_SPECS.CAR_WIDTH * 0.32 + 0.16, 0.98, 0.25);
+        let targetLocal = restLocal.clone();
+
+        if (move.direction === 'ENTRY') {
+          // 1. Lấy tâm mặt nút xanh và điểm nhận thẻ tại khe nhả trên chính mô hình trụ
+          const btnWorld = this.getDispenserButtonWorldPos();
+          const btnLocal = bundle.group.worldToLocal(btnWorld.clone());
+
+          const slotWorld = this.getDispenserSlotWorldPos();
+          const slotLocal = bundle.group.worldToLocal(slotWorld.clone());
+
+          if (move.interactionStage === 'REACHING') {
+            // Vươn từ trong cabin qua cửa kính đã hạ tới tâm mặt nút xanh
+            targetLocal = restLocal.clone().lerp(btnLocal, move.armProgress);
+          } else if (move.interactionStage === 'PRESSING') {
+            // Bàn tay chạm đúng tâm mặt nút xanh và giữ nguyên thao tác bấm
+            targetLocal = btnLocal.clone();
+          } else if (move.interactionStage === 'DISPENSING') {
+            // Thẻ đang trượt ra từ khe: tay vẫn giữ tại nút bấm
+            targetLocal = btnLocal.clone();
+          } else if (move.interactionStage === 'TAKING') {
+            // Chỉ sau khi thẻ nhả hoàn toàn mới hạ tay xuống khe để đón/rút thẻ
+            const pSlot = THREE.MathUtils.clamp(move.slotTargetProgress, 0, 1);
+            targetLocal = btnLocal.clone().lerp(slotLocal, pSlot);
+          } else if (move.interactionStage === 'RETRACTING') {
+            // Thu tay cùng thẻ RFID đã lấy vào trong khoang lái
+            targetLocal = slotLocal.clone().lerp(restLocal, 1 - move.armProgress);
+          } else {
+            targetLocal = restLocal.clone();
+          }
+        } else {
+          // LÀN RA: Cánh tay cầm thẻ đi qua cửa trái, chạm đúng mặt pad đọc thẻ sát cabin
+          const readerWorld = this.getExitTotemTargetWorldPos();
+          const readerLocal = bundle.group.worldToLocal(readerWorld.clone());
+
+          if (move.interactionStage === 'REACHING') {
+            targetLocal = restLocal.clone().lerp(readerLocal, move.armProgress);
+          } else if (move.interactionStage === 'TAKING') {
+            targetLocal = readerLocal.clone();
+          } else if (move.interactionStage === 'RETRACTING') {
+            targetLocal = readerLocal.clone().lerp(restLocal, 1 - move.armProgress);
+          } else {
+            targetLocal = restLocal.clone();
+          }
+        }
+
+        // Điều khiển cánh tay bằng phương pháp Inverse Kinematics vươn tới đích
+        const reachVec = targetLocal.clone().sub(shoulderLocal);
+        const reachDist = reachVec.length();
+
+        if (reachDist > 0.01) {
+          const reachDir = reachVec.clone().normalize();
+          bundle.driverArmGroup.position.copy(shoulderLocal);
+          bundle.driverArmGroup.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), reachDir);
+
+          const sleeveLen = Math.max(0.12, reachDist - 0.08);
+          bundle.sleeveMesh.scale.set(sleeveLen, 1, 1);
+          bundle.handMesh.position.set(reachDist - 0.04, 0, 0);
+          bundle.heldCardMesh.position.set(reachDist + 0.01, 0, 0);
+        }
+        bundle.heldCardMesh.visible = move.cardHeldByDriver;
+      } else {
+        bundle.driverArmGroup.visible = false;
+        bundle.heldCardMesh.visible = false;
+      }
 
       // Hiển thị đường chạy debug
       if (this.debugMode) {
@@ -734,26 +1286,84 @@ export class CityParking3D {
       }
     }
 
-    // 3. Cập nhật góc Barie
+    // 3. Cập nhật góc Barie gập
     if (this.barrierPivot) {
       this.barrierPivot.rotation.z = THREE.MathUtils.degToRad(state.barrierCurrentAngle);
     }
+    if (this.outerBoom && this.barrierPivot) {
+      this.outerBoom.rotation.z = -this.barrierPivot.rotation.z;
+    }
 
-    if (this.outerBoom && this.barrierPivot) this.outerBoom.rotation.z = -this.barrierPivot.rotation.z;
     this.updateWater(now);
 
-    // 4. Đồng bộ màu đèn LED chỉ thị tại 4 ô đỗ
+    // 4. Đồng bộ máy phát thẻ RFID (Thẻ trượt & Beacon)
+    if (this.dispenserCardMesh) {
+      if (state.dispenserState.cardSlide > 0.01) {
+        this.dispenserCardMesh.visible = true;
+        this.dispenserCardMesh.position.x = 0.235 + state.dispenserState.cardSlide * 0.12;
+      } else {
+        this.dispenserCardMesh.visible = false;
+      }
+    }
+
+    if (this.dispenserBeaconLight && this.dispenserButtonMesh) {
+      let beaconColor = 0x22c55e;
+      let btnEmissive = 0x16a34a;
+      let btnIntensity = 0.8;
+      let btnPosX = 0.255;
+
+      if (state.dispenserState.status === 'REJECTED') {
+        beaconColor = 0xef4444;
+        btnEmissive = 0xb91c1c;
+      } else if (state.dispenserState.status === 'PRESSING') {
+        beaconColor = 0x22c55e;
+        btnEmissive = 0x4ade80;
+        btnIntensity = 1.5;
+        btnPosX = 0.245; // Nút thụt vào 1cm khi bấm
+      } else if (state.dispenserState.status === 'DISPENSING') {
+        beaconColor = 0xf59e0b;
+        btnEmissive = 0xd97706;
+      } else if (state.dispenserState.status === 'CARD_READY') {
+        beaconColor = 0x38bdf8;
+        btnEmissive = 0x0284c7;
+      }
+
+      this.dispenserButtonMesh.position.x = btnPosX;
+      this.dispenserBeaconLight.color.setHex(beaconColor);
+      const btnMat = this.dispenserButtonMesh.material as THREE.MeshStandardMaterial;
+      btnMat.color.setHex(beaconColor);
+      btnMat.emissive.setHex(btnEmissive);
+      btnMat.emissiveIntensity = btnIntensity;
+    }
+
+    // 5. Đồng bộ trụ trả thẻ RFID tại cabin làn ra
+    if (this.exitTotemBeaconLight && this.exitTotemTargetMesh) {
+      let totemColor = 0x0284c7;
+      if (state.exitTotemState.status === 'WAITING_CARD') {
+        const pulse = (Math.sin(now * 0.008) > 0);
+        totemColor = pulse ? 0x38bdf8 : 0x0284c7;
+      } else if (state.exitTotemState.status === 'WAITING_PAYMENT') {
+        totemColor = 0xf59e0b;
+      } else if (state.exitTotemState.status === 'APPROVED') {
+        totemColor = 0x10b981;
+      }
+      this.exitTotemBeaconLight.color.setHex(totemColor);
+      (this.exitTotemTargetMesh.material as THREE.MeshStandardMaterial).color.setHex(totemColor);
+      (this.exitTotemTargetMesh.material as THREE.MeshStandardMaterial).emissive.setHex(totemColor);
+    }
+
+    // 6. Đồng bộ màu đèn LED chỉ thị tại 4 ô đỗ
     (['A1', 'A2', 'B1', 'B2'] as SlotId[]).forEach((id) => {
       const data = this.slotsData[id];
       if (!data) return;
 
       const slotStatus = state.slots[id];
-      let colorHex = 0x10b981; // Xanh: Trống (VACANT)
+      let colorHex = 0x10b981;
 
       if (slotStatus === 'OCCUPIED') {
-        colorHex = 0xef4444; // Đỏ: Đã có xe đỗ
+        colorHex = 0xef4444;
       } else if (slotStatus === 'APPROACHING' || slotStatus === 'RESERVED') {
-        colorHex = 0xf59e0b; // Vàng hổ phách: Đang có xe tiến vào
+        colorHex = 0xf59e0b;
       }
 
       (data.indicatorMesh.material as THREE.MeshStandardMaterial).color.setHex(colorHex);
@@ -761,7 +1371,7 @@ export class CityParking3D {
       data.indicatorLight.color.setHex(colorHex);
     });
 
-    // 5. Còi đèn cảnh báo khẩn cấp (Emergency Beacon)
+    // 7. Còi đèn cảnh báo khẩn cấp (Emergency Beacon)
     if (state.emergency) {
       const flash = (Math.sin(now * 0.015) > 0);
       if (this.alarmBeacon) this.alarmBeacon.intensity = flash ? 3.5 : 0.2;
@@ -782,7 +1392,7 @@ export class CityParking3D {
       }
     }
 
-    // 6. Camera Orbit interpolation
+    // 8. Camera Orbit interpolation
     if (this.cameraTargetPos && this.cameraLookTarget) {
       this.camera.position.lerp(this.cameraTargetPos, 0.08);
       this.controls.target.lerp(this.cameraLookTarget, 0.08);
@@ -807,6 +1417,8 @@ export class CityParking3D {
 
   public dispose() {
     cancelAnimationFrame(this.animationId);
+    this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
+    this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('resize', this.onWindowResize);
     this.controls.dispose();
     this.renderer.dispose();

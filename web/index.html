@@ -106,12 +106,33 @@
         </svg>
         <span>Toàn cảnh</span>
       </button>
-      <button class="cam-btn" data-view="gate" title="Góc quan sát trực diện cổng Barie và trạm quẹt thẻ">
+      <button class="cam-btn" data-view="dispenser" title="Góc máy cấp thẻ RFID làn vào">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <rect x="4" y="4" width="16" height="16" rx="2"/>
           <path d="M12 4v16"/>
         </svg>
-        <span>Cổng Barie</span>
+        <span>Máy cấp thẻ</span>
+      </button>
+      <button class="cam-btn" data-view="cabin" title="Góc quan sát Cabin kiểm soát & trụ trả thẻ làn ra">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+          <polyline points="9 22 9 12 15 12 15 22"/>
+        </svg>
+        <span>Cabin & Làn ra</span>
+      </button>
+      <button class="cam-btn" data-view="entry_rear" title="Góc sau xe vào (Nhìn cùng hướng tiến -Z)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="19 12 12 19 5 12"/>
+          <line x1="12" y1="5" x2="12" y2="19"/>
+        </svg>
+        <span>Sau xe vào</span>
+      </button>
+      <button class="cam-btn" data-view="exit_rear" title="Góc sau xe ra (Nhìn cùng hướng tiến +Z)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="5 12 12 5 19 12"/>
+          <line x1="12" y1="19" x2="12" y2="5"/>
+        </svg>
+        <span>Sau xe ra</span>
       </button>
       <button class="cam-btn" data-view="top" title="Góc nhìn thẳng mặt bằng bãi xe từ trên cao">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -196,7 +217,7 @@
                 <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
                 <line x1="2" y1="10" x2="22" y2="10"/>
               </svg>
-              <span>2. Quẹt thẻ vào (Mở Barie)</span>
+              <span>2. Lấy thẻ RFID (Bấm nút)</span>
             </button>
           </div>
         </div>
@@ -229,7 +250,14 @@
                 <line x1="12" y1="1" x2="12" y2="23"/>
                 <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
               </svg>
-              <span>4. Quẹt thẻ ra</span>
+              <span>4. Quét / Trả thẻ ra</span>
+            </button>
+
+            <button id="btn-confirm-payment" class="btn btn-primary" style="background: #059669; border-color: #047857;" disabled>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+              <span>5. Đã thu tiền (Mở Barie)</span>
             </button>
           </div>
         </div>
