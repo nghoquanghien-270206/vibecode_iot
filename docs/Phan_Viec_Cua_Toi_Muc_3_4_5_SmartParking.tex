@@ -71,7 +71,7 @@
 \vspace{0.2cm}
 \begin{flushleft}
 \textbf{1. Mục 3:} Bảng tóm tắt chức năng F01--F10 (Mạch ESP32 trên Wokwi) và W01--W18 (Web Mô hình Digital Twin 3D, Web Điều hành FlowFuse Dashboard trên Node-RED, Module Camera AI Python).\\
-\textbf{2. Mục 4:} Mô tả hoạt động xe vào/ra gắn liền nhận dạng biển số (\texttt{CAM\_IN}/\texttt{CAM\_OUT}), xử lý tình huống biên, thuật toán tính phí 25.000 đồng/giờ, quản lý sức chứa kép và quy trình ứng phó báo cháy/kích hoạt hệ thống phun nước chữa cháy tự động (trụ $P_A, P_B$).\\
+\textbf{2. Mục 4:} Mô tả hoạt động xe vào/ra gắn liền nhận dạng biển số (\texttt{CAM\_IN}/\texttt{CAM\_OUT}), xử lý tình huống biên, thuật toán tính phí 25.000 đồng/giờ, quản lý sức chứa kép và quy trình ứng phó báo cháy/kích hoạt hệ thống phun nước chữa cháy tự động (đầu ra nước mô phỏng GPIO16).\\
 \textbf{3. Mục 5:} Sơ đồ kiến trúc phân tầng (Mạch ESP32 Wokwi \& Web Mô hình bãi xe 3D (Three.js) -- MQTT Broker EMQX -- Máy chủ IoT Node-RED, FlowFuse Dashboard, Module Camera AI Python, Đám mây Supabase, Telegram Bot API) và cấu trúc các bảng dữ liệu.
 \end{flushleft}
 }}
@@ -95,15 +95,16 @@
 \section{Bảng tóm tắt chức năng hệ thống}
 \label{sec:chucnang-hientai}
 
-Các chức năng và kiến trúc dưới đây là thiết kế dự kiến của đề cương, sẽ được kiểm chứng trong giai đoạn triển khai thực tế. Do đồ án được định hướng triển khai dưới dạng mô phỏng hoàn toàn trên máy tính (không chế tạo mô hình vật lý cơ khí tốn kém), nhóm đề xuất giải pháp kiến trúc phân định rõ ràng thành hai hệ thống web chuyên biệt:
+Các chức năng và kiến trúc dưới đây tổng hợp giải pháp kỹ thuật đã triển khai thực tế trên mã nguồn đồ án, đồng thời định vị rõ các hạng mục thuộc thiết kế dự kiến của đề cương môn học. Do đồ án được định hướng triển khai dưới dạng mô phỏng hoàn toàn trên máy tính (không chế tạo mô hình cơ khí vật lý tốn kém), nhóm phân định rõ ràng trách nhiệm của ba thành phần cốt lõi:
 \begin{enumerate}
-    \item \textbf{Web Mô hình bãi xe 3D (Digital Twin)}: Tự xây dựng bằng công nghệ web hiện đại (Vite, TypeScript và Three.js), đóng vai trò là \textit{Bản sao số} thay thế mô hình vật lý ngoài đời thực. Ứng dụng này trực quan hóa toàn bộ không gian bãi đỗ xe đô thị 3D, mô phỏng chính xác động học ô tô (tăng tốc, hãm phanh mượt mà, góc bẻ lái Ackermann, dừng trước vạch sơn STOP), mô phỏng xe đè các vạch cảm biến quang $S_1/S_2$ và giao tiếp thời gian thực với hệ thống thông qua giao thức WebSocket tới máy chủ MQTT Broker.
-    \item \textbf{Web Điều hành bãi xe (FlowFuse Dashboard)}: Được xây dựng trên nền tảng Node-RED Dashboard 2.0 (FlowFuse Dashboard), đóng vai trò là màn hình giám sát và trạm điều khiển nghiệp vụ chuẩn mực theo yêu cầu môn học IoT dành cho nhân viên trực ban và quản trị viên bãi xe (cung cấp các widget đồng hồ Gauge hiển thị chỗ trống, đồ thị Chart nồng độ khói gas MQ-2 theo thời gian thực, bảng quản lý phiên đỗ xe và các nút bấm can thiệp mở barie khẩn cấp).
+    \item \textbf{Web Mô hình bãi xe 3D (Digital Twin)}: Tự xây dựng bằng Vite, TypeScript và Three.js, đóng vai trò là \textit{Bản sao số} trực quan hóa thế giới vật lý: mô phỏng chính xác không gian bãi đỗ xe đô thị 3D, động học ô tô (tăng tốc, hãm phanh mượt mà, góc bẻ lái Ackermann, dừng trước vạch sơn STOP), mô phỏng hoạt ảnh tài xế hạ kính lấy thẻ tại máy phát thẻ bên trái, quẹt thẻ tại cabin bên phải, xe đè các vạch cảm biến quang ảo (phát sự kiện \texttt{VEHICLE\_CLEARED}) và kết nối thời gian thực qua giao thức WebSocket tới máy chủ MQTT Broker (EMQX).
+    \item \textbf{Mạch Vi điều khiển ESP32 (Wokwi Firmware)}: Đóng vai trò là bộ vi điều khiển phần cứng trạm kiểm soát mô phỏng trên Wokwi: sử dụng \textbf{hai nút bấm vật lý độc lập} để mô phỏng hai luồng RFID tách biệt (chân \textbf{GPIO17} cho nút lấy thẻ tại máy phát làn vào bên trái, chân \textbf{GPIO15} cho nút quét thẻ tại cabin làn ra bên phải), điều khiển góc mở servo barie ($0^\circ/90^\circ$), màn hình LCD1602 báo chỗ/cước, cảm biến nồng độ khói gas MQ-2, còi hú và kích hoạt đầu ra nước mô phỏng chữa cháy (chân \textbf{GPIO16}). Mạch có quyền ưu tiên tự mở barie tại chỗ khi phát hiện nguy cơ cháy mà không chờ máy chủ.
+    \item \textbf{Máy chủ IoT Node-RED \& FlowFuse Dashboard}: Đóng vai trò là trung tâm điều phối nghiệp vụ (Integration Hub) và giao diện điều hành nội bộ: quản lý kho UID mẫu trong bộ nhớ RAM, tiếp nhận yêu cầu từ ESP32 và Web 3D, kiểm soát sức chứa khả dụng $C_{\mathrm{available}}$, phân bổ ô đỗ, ghi nhận mốc bắt đầu tính phí tại sự kiện giao thẻ, tính cước phí minh bạch (miễn 10 phút đầu, 25.000 đồng/giờ), cung cấp các nút bấm điều hành gắn chặt mã lượt \texttt{turn\_id} ("Đã thu tiền và nhận lại thẻ") và bảng đối soát an toàn hai nhánh (thẻ chờ thu hồi \texttt{NEEDS\_RECOVERY} và hồ sơ đối soát \texttt{NEEDS\_RECONCILIATION}).
 \end{enumerate}
 
-Hệ thống kết nối chặt chẽ thông qua \textbf{Máy chủ IoT Node-RED} đóng vai trò là trung tâm điều phối và tích hợp (Integration Hub): tiếp nhận bản tin MQTT từ Mạch ESP32, Web Mô hình bãi xe 3D và Module Camera AI (Python); thực hiện logic đối chiếu mã thẻ và biển số; tính toán cước phí; lưu trữ dữ liệu bền vững lên \textbf{Đám mây Supabase (PostgreSQL)} qua HTTPS REST API; và tự động kích hoạt \textbf{Telegram Bot API} gửi cảnh báo tức thời về điện thoại bảo vệ khi phát hiện hỏa hoạn.
+\textit{Ghi chú về phạm vi triển khai}: Các module Module Camera AI YOLO (thư mục \path{ai/}), Đám mây Supabase (thư mục \path{supabase/}) và Telegram Bot API (thư mục \path{integrations/telegram/}) là \textbf{thiết kế dự kiến của đề cương}, hiện được duy trì ở trạng thái sườn thư mục (scaffold) với hợp đồng bản tin chuẩn hóa để sẵn sàng tích hợp khi triển khai mở rộng.
 
-Toàn bộ hệ thống gồm 10 chức năng thiết bị mô phỏng phần cứng (mã \textbf{F01}--\textbf{F10}) và 18 chức năng phần mềm điều hành, mô phỏng và trí tuệ nhân tạo (mã \textbf{W01}--\textbf{W18}).
+Toàn bộ hệ thống gồm 10 chức năng thiết bị mô phỏng phần cứng (mã \textbf{F01}--\textbf{F10}) và 18 chức năng phần mềm điều hành, mô phỏng và nghiệp vụ (mã \textbf{W01}--\textbf{W18}).
 
 \subsection{Các chức năng trên Mạch ESP32 mô phỏng}
 
@@ -118,25 +119,25 @@ Toàn bộ hệ thống gồm 10 chức năng thiết bị mô phỏng phần c�
 \midrule
 \endhead
 
-\textbf{F01} & Quét thẻ xe & RC522 (mô phỏng) & Mạch ESP32 đọc mã thẻ khi xe đến cổng, gửi bản tin MQTT lên Máy chủ IoT Node-RED để kết hợp đối chiếu với biển số xe nhận dạng được.\\
+\textbf{F01} & Hai nút RFID mô phỏng vào/ra & Nút GPIO17 \& GPIO15 (Wokwi) & Mạch ESP32 phân định độc lập hai nút RFID: nút GPIO17 tại máy phát thẻ làn vào phát yêu cầu cấp thẻ (\texttt{DISPENSE\_REQUEST}); nút GPIO15 tại cabin làn ra phát sự kiện quẹt thẻ xuất bãi (\texttt{SCAN\_NFC}) kèm mã lượt \texttt{turn\_id} để Node-RED tra cứu phiên và chốt phí.\\
 
-\textbf{F02} & Đóng mở barie & Động cơ Servo & Mạch ESP32 điều khiển mở servo khi nhận lệnh duyệt từ Node-RED sau kiểm tra thẻ, biển số và điều kiện vào/ra; khi có báo cháy/nút khẩn cấp, ESP32 ưu tiên tự mở barie tại chỗ không chờ máy chủ hay AI. Đóng khi vùng cổng trống và không có báo động.\\
+\textbf{F02} & Đóng mở barie & Động cơ Servo & Mạch ESP32 quay servo mở thanh chắn $90^\circ$ khi nhận lệnh duyệt từ Node-RED qua kênh \texttt{commands} kèm mã lệnh \texttt{gate\_command\_id} (\texttt{APPROVE\_ENTRY} ở làn vào sau khi cấp ô; \texttt{APPROVE\_EXIT} ở làn ra sau khi nhân viên xác nhận thu tiền/nhận lại thẻ). Khi có báo cháy MQ-2 hoặc nút khẩn cấp, ESP32 ưu tiên tự mở barie tại chỗ không chờ máy chủ. Thanh chắn đóng khi xe qua an toàn và không có báo động.\\
 
-\textbf{F03} & Nhận diện xe qua & Cặp cảm biến quang & Cặp cảm biến $S_1, S_2$ bố trí trước và sau cổng để phát hiện xe đi qua hoàn toàn mới cho phép đóng barie an toàn.\\
+\textbf{F03} & Nhận diện xe qua & Cặp cảm biến quang & Cặp cảm biến $S_1, S_2$ tại cổng (kết hợp cảm biến ảo \texttt{VEHICLE\_CLEARED} trên Web 3D) phát hiện xe qua hoàn toàn. Mạch ESP32 gửi sự kiện \texttt{BARRIER\_CLOSED} mang đúng mã lệnh mở \texttt{gate\_command_id} sau khi đã có ACK hợp lệ mới cho phép kết thúc phiên.\\
 
-\textbf{F04} & Chống kẹp xe & Cảm biến cổng & Giữ thanh chắn mở khi còn vật cản; sau thời gian chờ 12 giây, barie chỉ đóng khi cả hai cảm biến xác nhận vùng cổng trống và không có báo động.\\
+\textbf{F04} & Chống kẹp xe & Cảm biến cổng & Giữ thanh chắn mở khi vùng cổng còn vật cản; sau thời gian chờ, barie chỉ đóng khi cảm biến xác nhận cổng trống, đúng mã lệnh của lượt hiện tại và không có báo động khẩn cấp.\\
 
-\textbf{F05} & Cảm biến ô đỗ & 4 cảm biến hồng ngoại & Gắn tại 4 ô A1, A2, B1, B2 để nhận biết vị trí nào đang có xe đỗ hay đang trống.\\
+\textbf{F05} & Cảm biến ô đỗ & 4 cảm biến hồng ngoại & Gắn tại 4 ô A1, A2, B1, B2 để nhận biết vị trí có xe đỗ hay đang trống, tích hợp bộ lọc chống nhiễu 0,3 giây.\\
 
-\textbf{F06} & Quản lý chỗ trống & Mạch ESP32 (Wokwi) & Mạch ESP32 gửi trạng thái ô qua MQTT về Node-RED; Node-RED kết hợp tín hiệu ô với quyền giữ/khóa để tính sức chứa khả dụng và quyết định cấp ô.\\
+\textbf{F06} & Quản lý chỗ trống & Mạch ESP32 (Wokwi) & ESP32 gửi định kỳ trạng thái 4 ô qua kênh \texttt{status} (1,5s/lần) về Node-RED; Node-RED tính sức chứa khả dụng $C_{\mathrm{available}}$, loại trừ ô đang giữ và các ô đang nằm trong hồ sơ đối soát.\\
 
-\textbf{F07} & Màn hình và đèn & LCD1602 và LED & LCD hiện số chỗ trống, biển số xe nhận dạng, kết quả đối chiếu thẻ--xe và tiền phí từ Node-RED; đèn xanh báo cổng mở, đèn đỏ báo bãi đầy hoặc sai lệch đối chiếu.\\
+\textbf{F07} & Màn hình và đèn & LCD1602 và LED & LCD1602 hiện số chỗ trống, ô được cấp (chiều vào), số tiền cước (chiều ra); LED xanh báo cổng mở được phép đi, LED đỏ báo bãi đầy, từ chối hoặc có sự cố.\\
 
-\textbf{F08} & Báo khói và chữa cháy & Cảm biến MQ-2, còi & Đo nồng độ khói gas; nếu phát hiện nguy hiểm, ESP32 lập tức hú còi, tự mở barie tại chỗ để thoát hiểm, kích hoạt rơ-le hệ thống phun nước dập lửa (trụ $P_A, P_B$) và phát cảnh báo qua MQTT.\\
+\textbf{F08} & Báo khói và chữa cháy mô phỏng & Cảm biến MQ-2, GPIO16 & Đo nồng độ khói gas analog; khi ADC vượt 500, ESP32 hú còi, tự nâng barie tại chỗ mở lối thoát hiểm, kích hoạt đầu ra nước mô phỏng (GPIO16) điều khiển hệ thống phun dập lửa và phát cảnh báo MQTT.\\
 
-\textbf{F09} & Nút khẩn cấp & Nút nhấn cơ & Nút đỏ tại trạm giúp bảo vệ bấm mở cổng tức thì khi có tai nạn, có nút reset để khôi phục.\\
+\textbf{F09} & Nút khẩn cấp & Nút nhấn cơ & Nút đỏ tại trạm giúp bảo vệ bấm mở cổng tức thì khi có tai nạn, giữ cứng barie; chỉ khôi phục khi nhấn nút Reset an toàn.\\
 
-\textbf{F10} & Gửi nhận dữ liệu & ESP32 qua MQTT & Mạch ESP32 gửi liên tục trạng thái bãi xe lên Máy chủ MQTT Broker (EMQX) đến Node-RED và nhận lệnh điều khiển mở cổng từ xa.\\
+\textbf{F10} & Gửi nhận dữ liệu MQTT & ESP32 qua EMQX & ESP32 gửi nhịp tim định kỳ 1,5 giây (kênh \texttt{status}), phát sự kiện xác nhận phần cứng (\texttt{COMMAND\_ACK}, \texttt{BARRIER\_CLOSED}) qua \texttt{events} và nhận lệnh điều khiển từ xa qua \texttt{commands}.\\
 \bottomrule
 \end{longtable}}
 
@@ -155,43 +156,43 @@ Toàn bộ hệ thống gồm 10 chức năng thiết bị mô phỏng phần c�
 
 \textbf{W01} & Đăng nhập phân quyền & FlowFuse Dashboard & Phân quyền nội bộ trên Web điều hành cho nhân viên trực ban thu phí và quản trị viên cài đặt hệ thống.\\
 
-\textbf{W02} & Bảng giám sát tổng quan & FlowFuse Dashboard & Hiển thị widget đồng hồ Gauge chỗ trống, đồ thị Chart khói gas MQ-2 thời gian thực và trạng thái cổng barie.\\
+\textbf{W02} & Bảng giám sát tổng quan & FlowFuse Dashboard & Hiển thị widget đồng hồ Gauge chỗ trống, đồ thị Chart khói gas MQ-2 thời gian thực, góc mở barie và dòng tóm tắt trạng thái hệ thống.\\
 
-\textbf{W03} & Mô hình bãi xe 3D & Web Mô hình bãi xe 3D (Three.js) & Dựng bản sao số (Digital Twin) bãi xe 3D, mô phỏng xe chạy, bẻ lái, đổi màu ô đỗ và quan sát đa góc nhìn.\\
+\textbf{W03} & Mô hình bãi xe 3D & Web 3D (Three.js) & Dựng bản sao số (Digital Twin) 3D, mô phỏng xe chạy Ackermann, hoạt ảnh tài xế hạ kính bấm nút lấy thẻ máy phát bên trái, quẹt thẻ cabin bên phải và hiệu ứng phun nước dập lửa.\\
 
-\textbf{W04} & Dẫn đường vào ô & Web Mô hình bãi xe 3D (Three.js) & Vẽ đường cong quỹ đạo (Spline) hướng dẫn xe di chuyển tự động từ cổng vào đúng vị trí ô đỗ được cấp.\\
+\textbf{W04} & Dẫn đường vào ô & Web 3D (Three.js) & Vẽ đường cong quỹ đạo (Spline) hướng dẫn xe di chuyển tự động từ cổng vào đúng vị trí ô đỗ được cấp.\\
 
 \textbf{W05} & Tạm khóa ô đỗ & FlowFuse Dashboard & Cho phép nhân viên khóa ô trên Web điều hành khi cần bảo trì, ô bị khóa sẽ không được Node-RED cấp cho xe mới.\\
 
-\textbf{W06} & Theo dõi lượt gửi xe & FlowFuse Dashboard & Danh sách bảng các xe đang trong bãi, hiện rõ mã thẻ, biển số xe nhận dạng, vị trí ô đỗ, giờ vào và tiền tạm tính.\\
+\textbf{W06} & Theo dõi lượt gửi xe & Máy chủ IoT Node-RED & Quản lý phiên gửi đỗ xe trong RAM (\texttt{sessions}): lưu mã thẻ UID, vị trí ô đỗ, mốc thời gian bắt đầu tính phí tại sự kiện giao thẻ và cước tạm tính.\\
 
-\textbf{W07} & Tính tiền tự động & Máy chủ IoT Node-RED & Node-RED tính tiền theo giờ thực tế: miễn phí 10 phút đầu đón trả khách, sau đó tính 25.000 đồng/giờ và đẩy số liệu lên Dashboard.\\
+\textbf{W07} & Tính tiền tự động & Máy chủ IoT Node-RED & Node-RED tính tiền theo giờ thực tế: miễn phí 10 phút đầu đón trả khách, sau đó tính 25.000 đồng/giờ hoặc phần giờ; đồng bộ số tiền lên LCD1602 và Dashboard.\\
 
-\textbf{W08} & Quản lý danh sách thẻ & FlowFuse Dashboard & Thêm thẻ mới, cấp thẻ tháng cho khách quen và khóa ngay thẻ bị mất, dữ liệu lưu đồng bộ trên Đám mây Supabase.\\
+\textbf{W08} & Quản lý kho thẻ RFID & Máy chủ IoT Node-RED & Quản lý kho UID mẫu trong RAM (\texttt{CARD\_VIP\_01} đến \texttt{CARD\_CAR\_04}), theo dõi chu trình vòng đời thẻ: \texttt{IDLE} $\to$ \texttt{HELD} $\to$ \texttt{DISPENSED} $\to$ \texttt{IN\_USE} $\to$ \texttt{NEEDS\_RECOVERY} / \texttt{NEEDS\_RECONCILIATION}.\\
 
-\textbf{W09} & Điều khiển từ xa & FlowFuse Dashboard & Cung cấp các nút bấm cho nhân viên yêu cầu mở barie ưu tiên, đối chiếu thủ công có lý do, thử còi báo động, kiểm thử kích hoạt hệ thống phun nước chữa cháy hoặc reset an toàn.\\
+\textbf{W09} & Điều hành và đối soát thẻ & FlowFuse Dashboard & Nút cabin "Đã thu tiền và nhận lại thẻ" (gắn chặt \texttt{turn\_id} của lượt hiển thị trên trình duyệt); danh sách thẻ chờ thu hồi (\texttt{NEEDS\_RECOVERY}) kèm nút thu hồi; danh sách hồ sơ đối soát (\texttt{NEEDS\_RECONCILIATION}) kèm hai lựa chọn: xác nhận xe đỗ hoặc giải phóng ô và UID.\\
 
-\textbf{W10} & Báo động qua Telegram & Telegram Bot API & Node-RED tự động gọi Telegram Bot API gửi thông báo khẩn cấp đến điện thoại bảo vệ khi có cháy (kèm thông báo barie đã mở và hệ thống phun nước đã kích hoạt).\\
+\textbf{W10} & Báo động qua Telegram & Telegram Bot API & Thiết kế dự kiến: Node-RED gọi Telegram Bot API gửi thông báo khẩn cấp đến điện thoại bảo vệ khi phát hiện hỏa hoạn (sườn thư mục \path{integrations/telegram/}).\\
 
-\textbf{W11} & Tra cứu lịch sử & FlowFuse Dashboard & Tìm kiếm lịch sử xe ra vào bãi theo ngày, mã thẻ hoặc biển số xe từ Đám mây Supabase để kiểm tra và đối soát.\\
+\textbf{W11} & Tra cứu lịch sử & FlowFuse Dashboard & Tìm kiếm lịch sử phiên gửi xe theo ngày, mã thẻ hoặc biển số để kiểm tra và đối soát.\\
 
-\textbf{W12} & Xử lý sự cố mất thẻ & FlowFuse Dashboard & Hỗ trợ tra cứu biển số xe trên Web điều hành để tìm đúng phiên xe vào trong Supabase, đối chiếu chủ xe và lập biên bản tính tiền xuất bãi.\\
+\textbf{W12} & Xử lý sự cố và mất thẻ & FlowFuse Dashboard & Hỗ trợ nhân viên tra cứu phiên gửi khi xảy ra sự cố mất thẻ hoặc sai lệch tín hiệu cổng để xử lý biên bản xuất bãi.\\
 
-\textbf{W13} & Báo cáo doanh thu & FlowFuse Dashboard & Tổng hợp tổng tiền thu được theo ngày, tỷ lệ xe đỗ và hỗ trợ xuất dữ liệu báo cáo từ cơ sở dữ liệu Supabase.\\
+\textbf{W13} & Báo cáo doanh thu & FlowFuse Dashboard & Tổng hợp tổng tiền thu được theo ngày, tỷ lệ chiếm dụng ô đỗ và xuất dữ liệu báo cáo vận hành.\\
 
-\textbf{W14} & Cài đặt tham số & FlowFuse Dashboard & Cho phép chỉnh giá tiền mỗi giờ, ngưỡng báo cháy của cảm biến trên Web điều hành, lưu vào Supabase mà không cần nạp lại mã nguồn.\\
+\textbf{W14} & Cài đặt tham số & FlowFuse Dashboard & Cho phép chỉnh giá tiền mỗi giờ (25.000đ), thời gian ân hạn (10 phút) và ngưỡng báo khói của cảm biến trên Web điều hành.\\
 
-\textbf{W15} & Lưu trữ đám mây & Đám mây Supabase & Lưu trữ toàn bộ lịch sử gửi xe, tài khoản và nhật ký sự cố trên Đám mây Supabase (PostgreSQL), đảm bảo an toàn dữ liệu lâu dài.\\
+\textbf{W15} & Lưu trữ đám mây & Đám mây Supabase & Thiết kế dự kiến: Lưu trữ bền vững dữ liệu phiên đỗ, nhật ký sự cố và cấu hình lên cơ sở dữ liệu PostgreSQL (sườn thư mục \path{supabase/}).\\
 
-\textbf{W16} & Kiểm tra mất mạng & Node-RED \& FlowFuse & Giám sát tín hiệu nhịp tim MQTT từ ESP32; nếu quá 15 giây không có dữ liệu, Dashboard phát cảnh báo nhân viên kiểm tra.\\
+\textbf{W16} & Giám sát nhịp tim mạng & Node-RED \& FlowFuse & Kiểm tra nhịp tim MQTT định kỳ từ ESP32; cảnh báo đường truyền chậm sau 4,5 giây và báo mất mạng hoàn toàn sau 15 giây.\\
 
-\textbf{W17} & Nhận dạng biển số xe & Module Camera AI (Python) & Chạy mô hình YOLO phát hiện biển số từ camera vào/ra (\texttt{CAM\_IN}, \texttt{CAM\_OUT}) và OCR trích xuất ký tự từ ảnh/video mẫu, gửi kết quả chuẩn hóa lên MQTT/Node-RED.\\
+\textbf{W17} & Nhận dạng biển số xe & Module Camera AI (Python) & Thiết kế dự kiến: Mô hình YOLO phát hiện biển số và OCR đọc ký tự từ ảnh/video mẫu cho hai góc camera \texttt{CAM\_IN} và \texttt{CAM\_OUT} (sườn thư mục \path{ai/}).\\
 
-\textbf{W18} & Đối chiếu thẻ--biển số xe & Máy chủ IoT Node-RED & Node-RED đối chiếu mã thẻ RFID với biển số nhận dạng được từ Camera AI; lúc vào tạo phiên mới, lúc ra so khớp phiên để duyệt mở barie.\\
+\textbf{W18} & Đối chiếu thẻ--biển số xe & Máy chủ IoT Node-RED & Thiết kế dự kiến: Đối chiếu logic hai chiều giữa mã thẻ RFID và biển số xe; hiện tại hệ thống tập trung hoàn thiện vòng đời UID, mã lượt \texttt{turn\_id}, mã lệnh \texttt{gate\_command_id} và quy trình đối soát an toàn.\\
 \bottomrule
 \end{longtable}}
 
-\textit{Ghi chú định nghĩa nghiệp vụ}: Khái niệm \textit{đối chiếu thẻ--biển số xe} trong tài liệu này được định nghĩa là phép kiểm tra tính tương ứng logic giữa mã thẻ RFID được cấp và chuỗi ký tự biển số xe nhận dạng được tại cổng, nhằm ngăn chặn việc sử dụng thẻ nhặt được để lấy xe khác; đây không phải là phương thức xác thực hai yếu tố (2FA) theo tiêu chuẩn bảo mật mật mã học.
+\textit{Ghi chú định nghĩa nghiệp vụ}: Luồng RFID trong đồ án phân biệt rõ hai điểm tương tác vật lý: \textbf{máy phát thẻ tự động} ở làn vào bên trái (tự động nhả thẻ lượt cho khách khi bấm nút lấy thẻ) và \textbf{đầu đọc sát cabin bảo vệ} ở làn ra bên phải (khách trả thẻ và nộp tiền trực tiếp cho nhân viên). Mọi thao tác thu tiền, duyệt mở cổng và đóng cổng đều được ràng buộc chặt chẽ theo mã lượt \texttt{turn\_id} và mã lệnh \texttt{gate\_command_id} để chống nhầm lẫn giữa các xe.
 
 \clearpage
 \section{Mô tả chi tiết hoạt động và thuật toán của hệ thống}
@@ -199,135 +200,166 @@ Toàn bộ hệ thống gồm 10 chức năng thiết bị mô phỏng phần c�
 
 \subsection{Hoạt động chi tiết các chức năng trên Mạch ESP32 mô phỏng}
 
-\subsubsection{F01. Quét thẻ xe}
-Khi tài xế đưa thẻ lại gần đầu đọc RC522 ở cổng, Mạch ESP32 mô phỏng trên Wokwi đọc mã thẻ và gửi bản tin sự kiện MQTT lên Máy chủ IoT Node-RED thông qua Máy chủ MQTT Broker (EMQX). Mã thẻ này được kết hợp chặt chẽ với ảnh chụp biển số xe tại cổng để thực hiện đối chiếu hai chiều vào/ra, ngăn chặn tình trạng dùng thẻ khác để lấy xe.
+\subsubsection{F01. Hai nút RFID mô phỏng độc lập tại làn vào và làn ra}
+Để mô phỏng chân thực quy trình kiểm soát bãi đỗ xe thương mại mà không cần lắp đặt đầu đọc cơ khí đắt tiền, firmware ESP32 trên Wokwi được thiết kế với hai nút nhấn phần cứng riêng biệt:
+\begin{itemize}
+    \item \textbf{Nút máy phát thẻ làn vào (GPIO17)}: Đại diện cho nút bấm "Lấy thẻ" trên trụ máy phát thẻ tự động đặt bên trái làn vào. Khi ô tô dừng trước vạch STOP, người lái nhấn nút này. ESP32 phát bản tin \texttt{DISPENSE\_REQUEST} lên kênh MQTT \texttt{requests}. Bản tin này tuyệt đối không gửi trước \texttt{card\_id}; việc chọn UID rảnh và ô đỗ hoàn toàn do Máy chủ IoT Node-RED quản lý tập trung trong kho thẻ RAM.
+    \item \textbf{Nút quét thẻ cabin làn ra (GPIO15)}: Đại diện cho đầu đọc thẻ RFID đặt sát cabin thu phí bên phải làn ra. Khi xe xuất bãi, thao tác quét thẻ phát bản tin \texttt{SCAN\_NFC} lên kênh \texttt{requests} mang đúng mã thẻ UID và mã lượt \texttt{turn\_id} đã được gán để Node-RED tra cứu phiên đỗ xe và tính cước phí. Firmware tích hợp cơ chế chống dội phím (debounce 50 ms) và chống đè giữ nút (Hold Lockout 4 giây), ngăn chặn phát lặp tín hiệu gây nhiễu luồng nghiệp vụ.
+\end{itemize}
 
-\subsubsection{F02. Đóng mở barie}
-Trong mô phỏng, Mạch ESP32 điều khiển servo barie theo lệnh duyệt của Máy chủ IoT Node-RED qua kênh MQTT \texttt{commands}. Luồng thông thường chỉ mở sau khi hoàn tất kiểm tra thẻ, nhận dạng/đối chiếu biển số và các điều kiện cấp ô hoặc thu phí tương ứng. Khi có sự cố báo cháy (MQ-2) hoặc nút khẩn cấp, Mạch ESP32 được lập trình ưu tiên tự mở barie tại chỗ ngay lập tức, không phụ thuộc và không chờ Module Camera AI hay Node-RED. Thanh chắn chỉ đóng khi xe đã qua an toàn, vùng cổng trống và không có báo động.
+\subsubsection{F02. Đóng mở barie và phân tách mã lệnh điều khiển}
+Mạch ESP32 điều khiển servo thanh chắn barie ($0^\circ$ khi đóng, $90^\circ$ khi mở) theo các lệnh nhận từ Node-RED qua kênh \texttt{commands}:
+\begin{itemize}
+    \item Làn vào: Chỉ mở sau khi Node-RED kiểm tra sức chứa khả dụng $C_{\mathrm{available}} > 0$, cấp giữ một UID rảnh và phát lệnh \texttt{APPROVE\_ENTRY} kèm mã lệnh duy nhất \texttt{gate\_command\_id}.
+    \item Làn ra: Chỉ mở sau khi quét đúng thẻ, chốt cước phí và nhân viên trực ban bấm nút "Đã thu tiền và nhận lại thẻ" trên FlowFuse Dashboard, gửi lệnh \texttt{APPROVE\_EXIT} kèm \texttt{gate\_command\_id} của đúng lượt hiện tại.
+    \item Ưu tiên khẩn cấp tuyệt đối: Khi cảm biến khói MQ-2 vượt ngưỡng hoặc nút khẩn cấp được nhấn, Mạch ESP32 tự động kích hoạt ngắt phần cứng, nâng barie lên $90^\circ$ và khóa cứng tại chỗ ngay lập tức để dòng xe thoát hiểm, hoàn toàn độc lập với trạng thái mạng, MQTT Broker hay phản hồi của Node-RED.
+\end{itemize}
 
-\subsubsection{F03. Nhận diện xe qua}
-Cặp cảm biến quang $S_1$ (trước cổng) và $S_2$ (sau cổng) nối với ESP32 giúp theo dõi xe di chuyển. Khi xe đi qua, lần lượt cảm biến $S_1$ rồi $S_2$ bị che khuất. Chỉ khi đuôi xe đi qua khỏi $S_2$ an toàn thì Mạch ESP32 mới điều khiển đóng barie.
+\subsubsection{F03 \& F04. Nhận diện xe qua cổng và chống kẹp xe}
+Thao tác đóng barie sau khi mở được bảo vệ bởi cặp cảm biến an toàn $S_1$ và $S_2$ tại cổng, kết hợp với cảm biến quang học ảo \texttt{VEHICLE\_CLEARED} từ Web 3D Digital Twin. 
+Sự kiện xe qua cổng (\texttt{BARRIER\_CLOSED}) là một sự kiện hoàn toàn riêng biệt với lệnh mở:
+\begin{itemize}
+    \item Bản tin \texttt{BARRIER\_CLOSED} bắt buộc phải mang đúng mã lệnh mở \texttt{gate\_command\_id} của lượt hiện tại.
+    \item Bản tin chỉ được xử lý khi hệ thống đang ở trạng thái chờ xe qua (sau khi đã nhận \texttt{COMMAND\_ACK} hợp lệ từ phần cứng). Mọi bản tin \texttt{BARRIER\_CLOSED} đến sớm trước ACK, thiếu mã hoặc sai mã lệnh đều bị Node-RED từ chối ngay lập tức, không được phép đóng phiên, hủy lượt hay trả UID về kho.
+    \item Khi thanh chắn đang mở, nếu cảm biến còn ghi nhận vật cản, barie tuyệt đối không hạ xuống. Sau thời gian chờ 12 giây, barie chỉ đóng khi cả hai cảm biến xác nhận vùng cổng hoàn toàn trống và không có tín hiệu báo cháy.
+\end{itemize}
 
-\subsubsection{F04. Chống kẹp xe}
-Trong lúc barie đang mở, nếu cảm biến $S_1$ hoặc $S_2$ còn phát hiện có vật cản thì thanh chắn tuyệt đối không hạ xuống để tránh va chạm vào xe. Trường hợp sau thời gian chờ 12 giây mà xe chưa di chuyển qua, thanh chắn barie chỉ được phép tự động hạ xuống đóng cổng khi và chỉ khi cả hai cảm biến $S_1$ và $S_2$ đều xác nhận vùng cổng đã hoàn toàn trống (không còn vật cản) và Mạch ESP32 không ghi nhận bất kỳ tín hiệu báo động khẩn cấp nào.
+\subsubsection{F05 \& F06. Cảm biến ô đỗ và quản lý sức chứa kép}
+Bốn cảm biến hồng ngoại tại các ô A1, A2, B1, B2 định kỳ báo mức logic về ESP32. Firmware áp dụng bộ lọc 0,3 giây để triệt tiêu hiện tượng người đi bộ cắt ngang. Cứ mỗi 1,5 giây, ESP32 phát bản tin \texttt{status} báo trạng thái 4 ô. Máy chủ Node-RED tiếp nhận và tính toán số chỗ trống khả dụng $C_{\mathrm{available}}$, kết hợp giữa trạng thái cảm biến vật lý, quyền giữ ô tại cổng và các ô đang bị khóa trong hồ sơ đối soát.
 
-\subsubsection{F05. Cảm biến ô đỗ}
-Bốn cảm biến hồng ngoại được lắp tại các ô A1, A2, B1, B2. Khi có xe đỗ vào ô che tia hồng ngoại, cảm biến báo mức logic thấp về ESP32. Mạch ESP32 thực hiện thuật toán lọc chống nhiễu trong 0,3 giây để tránh nhận diện nhầm khi có người đi ngang.
+\subsubsection{F07. Màn hình LCD1602 và đèn chỉ dẫn}
+Màn hình LCD1602 nối I2C hiển thị thông tin trực quan theo dữ liệu đẩy về từ Node-RED:
+\begin{itemize}
+    \item Chế độ chờ: Hiện số chỗ trống tổng quan (ví dụ: \texttt{"TRONG: 3/4 CHO"}).
+    \item Làn vào: Hiện vị trí ô đỗ được cấp cho xe (ví dụ: \texttt{"XIN MOI VAO O: A1"}).
+    \item Làn ra: Hiện cước phí cần thu (ví dụ: \texttt{"CUOC: 25.000 D"}).
+    \item Cụm đèn LED: LED xanh bật sáng khi barie mở cho phép xe đi qua; LED đỏ sáng khi bãi hết chỗ, từ chối lượt hoặc khi đang có báo động khẩn cấp.
+\end{itemize}
 
-\subsubsection{F06. Quản lý chỗ trống}
-Mạch ESP32 thu thập trạng thái bốn ô và gửi bản tin MQTT về Máy chủ IoT Node-RED. Node-RED kết hợp trạng thái cảm biến với quyền giữ ô và khóa bảo trì để tính số chỗ còn nhận; gửi kết quả về màn hình LCD1602 tại trạm và Web Điều hành FlowFuse Dashboard. Khi không còn ô khả dụng, Node-RED từ chối lượt vào mới nhưng vẫn xử lý yêu cầu ra của phiên đang hoạt động.
+\subsubsection{F08 \& F09. Báo khói, còi hú, hệ thống phun nước và nút khẩn cấp}
+Tín hiệu cảm biến khí gas/khói MQ-2 được đọc qua chân ADC analog của ESP32. Khi giá trị vượt ngưỡng an toàn $500$ (thang đo $0$--$4095$):
+\begin{enumerate}
+    \item ESP32 hú còi liên tục và tự nâng servo barie lên $90^\circ$ tại chỗ.
+    \item Xuất tín hiệu mức cao tại chân \textbf{GPIO16} kích hoạt rơ-le điều khiển đầu ra nước mô phỏng dập lửa (đồng bộ kích hoạt hiệu ứng hạt nước Particle System của hai cụm phun dập lửa trên Web 3D).
+    \item Phát gói tin MQTT khẩn cấp \texttt{EMERGENCY\_ALERT} lên broker EMQX để Node-RED hiển thị banner đỏ trên Dashboard và gửi tin nhắn cảnh báo qua Telegram.
+    \item Nút nhấn khẩn cấp màu đỏ tại trạm cho phép nhân viên kích hoạt quy trình thoát hiểm tương đương. Hệ thống chỉ khôi phục về trạng thái bình thường khi nồng độ khói đã hạ về mức an toàn và bảo vệ bấm nút Reset phần cứng.
+\end{enumerate}
 
-\subsubsection{F07. Màn hình và đèn chỉ dẫn}
-Màn hình LCD1602 nối với ESP32 tại cổng hiển thị số chỗ còn trống và hướng dẫn tài xế theo dữ liệu nhận từ Node-RED. Khi xe vào, LCD hiện ô đỗ được cấp; khi xe ra, LCD hiện số tiền cần thanh toán. Cụm đèn LED xanh báo hiệu xe được phép đi, đèn LED đỏ báo bãi đầy hoặc có báo động.
-
-\subsubsection{F08. Báo khói, khí gas và kích hoạt chữa cháy}
-Trong bản demo, tín hiệu analog mô phỏng MQ-2 được đưa về ESP32. Khi giá trị ADC vượt 500 (thang 0--4095, chưa quy đổi thành nồng độ khí), Mạch ESP32 chủ động kích hoạt còi hú liên tục, tự động nâng barie lên 90 độ tại chỗ để mở lối thoát hiểm, đồng thời xuất tín hiệu điều khiển rơ-le kích hoạt cụm cấp nước của hệ thống dập lửa tự động gồm hai trụ phun nước theo vùng $P_A, P_B$ và phát bản tin cảnh báo khẩn cấp lên Máy chủ MQTT Broker (EMQX).
-
-\subsubsection{F09. Nút báo động khẩn cấp mở lối thoát hiểm tại trạm}
-Bảo vệ có một nút nhấn cơ màu đỏ nối với ESP32 tại chốt kiểm soát. Khi thấy sự cố va chạm hoặc chập điện, bảo vệ bấm nút để Mạch ESP32 mở thanh chắn barie và hú còi ngay lập tức tại chỗ. Trạng thái báo động này được giữ cố định, chỉ khi kiểm tra an toàn xong và bấm nút Reset thì Mạch ESP32 mới khôi phục hoạt động.
-
-\subsubsection{F10. Gửi nhận dữ liệu}
-Mạch ESP32 kết nối Wi-Fi và gửi dữ liệu lên Máy chủ MQTT Broker (EMQX) theo giao thức MQTT. Cứ mỗi 1,5 giây mạch gửi một gói tin JSON cập nhật số chỗ trống, mức khói gas và góc barie. Đồng thời ESP32 luôn lắng nghe kênh lệnh để nhận lệnh điều khiển mở cổng từ Máy chủ IoT Node-RED.
+\subsubsection{F10. Giao thức truyền thông MQTT nhẹ}
+ESP32 duy trì kết nối Wi-Fi tới MQTT Broker EMQX với cơ chế tự động kết nối lại (Auto-reconnect). Định kỳ 1,5 giây, mạch gửi gói tin JSON telemetry qua topic \texttt{hcmus/iot/smartparking/status} cập nhật trạng thái 4 ô đỗ, góc mở barie, giá trị khói gas ADC và trạng thái rơ-le phun nước. ESP32 đồng thời đăng ký lắng nghe kênh \texttt{commands} để thi hành lệnh điều khiển barie và kênh \texttt{events} để đồng bộ trạng thái hệ thống.
 
 \subsection{Hoạt động chi tiết các chức năng phần mềm và giao diện quản lý}
 
-\subsubsection{W01. Đăng nhập phân quyền}
-Giao diện Web Điều hành FlowFuse Dashboard cung cấp cơ chế phân quyền nội bộ thành hai nhóm tài khoản: nhân viên trực ban (giám sát bãi xe, đối soát biển số, xác nhận thu tiền xe ra, xử lý sự cố cổng) và quản trị viên (cài đặt biểu phí, cấp thẻ mới, xem báo cáo doanh thu).
+\subsubsection{W01 \& W02. Đăng nhập phân quyền và Bảng giám sát FlowFuse Dashboard}
+Giao diện FlowFuse Dashboard (Node-RED Dashboard 2.0) là trạm điều hành chuẩn mực dành cho nhân viên bãi xe, gồm các widget trực quan:
+\begin{itemize}
+    \item Đồng hồ Gauge: Thể hiện số ô đỗ khả dụng theo thời gian thực ($0/4$ đến $4/4$).
+    \item Đồ thị Chart: Giám sát liên tục nồng độ khói gas MQ-2 theo thời gian thực, kèm vạch cảnh báo ngưỡng 500.
+    \item Dòng trạng thái tổng hợp (System Summary): Hiển thị nhịp tim kết nối ESP32, trạng thái cổng barie, tình trạng hệ thống chữa cháy, số thẻ rảnh trong kho và các cảnh báo đối soát khẩn cấp.
+\end{itemize}
 
-\subsubsection{W02. Bảng giám sát tổng quan}
-Màn hình chính của FlowFuse Dashboard hiển thị các widget chuyên dụng: đồng hồ đo Gauge thể hiện trực quan số chỗ khả dụng (0/4 đến 4/4), đồ thị Chart bám sát nồng độ khói gas MQ-2 theo thời gian thực và trạng thái góc mở barie, giúp nhân viên trực ban nắm bắt nhanh tình hình vận hành bãi xe.
+\subsubsection{W03 \& W04. Mô hình bãi xe 3D Digital Twin và Dẫn đường vào ô}
+Web 3D được xây dựng độc lập bằng Three.js đóng vai trò Bản sao số mô phỏng chính xác không gian vật lý:
+\begin{itemize}
+    \item Minh họa thao tác lái xe: Xe dừng chuẩn xác trước vạch STOP; hoạt ảnh tài xế hạ kính xe, vươn tay bấm nút xanh trên máy phát thẻ bên trái, nhận thẻ nhả ra từ khe; xe di chuyển theo đường cong Spline mượt mà vào đúng ô đỗ được cấp; khi ra bãi, xe dừng trước cabin và tài xế vươn tay quẹt thẻ vào đầu đọc bên phải.
+    \item Động học Ackermann: Bánh xe trước bẻ lái góc cua thực tế, bánh sau lăn đồng tốc, thân xe lắc nhẹ khi tăng tốc/hãm phanh.
+    \item Cảm biến ảo Web 3D: Khi xe đi qua cổng, Web 3D phát sự kiện \texttt{VEHICLE\_CLEARED} mang đúng mã lệnh mở \texttt{gate\_command\_id} để xác nhận xe đã rời vùng barie.
+    \item Trực quan hóa chữa cháy: Tích hợp hiệu ứng phun nước dập lửa theo vùng khi nhận sự kiện báo cháy từ ESP32.
+\end{itemize}
 
-\subsubsection{W03. Mô hình bãi xe 3D (Digital Twin)}
-Được xây dựng độc lập bằng Three.js đóng vai trò Bản sao số mô phỏng thế giới vật lý: dựng hình không gian bãi đỗ xe thành phố 3D, mô phỏng chuyển động ô tô, bánh xe lăn và góc đánh lái bẻ cua mượt mà. Các ô đỗ tự động đổi màu theo dữ liệu cảm biến: màu xanh lá là ô trống, màu đỏ là có xe đỗ, màu vàng cam là ô đang có xe chuẩn bị vào hoặc đang khóa bảo trì.
+\subsubsection{W05 \& W06. Tạm khóa ô đỗ và Theo dõi phiên gửi xe trong RAM}
+Khi sàn ô đỗ bị sự cố cần bảo trì, nhân viên có thể bấm tạm khóa ô trên FlowFuse Dashboard để Node-RED loại trừ ô đó khỏi thuật toán cấp chỗ. Mỗi lượt xe vào tạo một phiên gửi xe trong đối tượng \texttt{sessions} lưu trong RAM: gồm mã thẻ UID, vị trí ô đỗ, mốc thời gian bắt đầu tính phí $t_{\mathrm{in}}$ và trạng thái phiên.
 
-Đồng thời, Web 3D tích hợp mô hình trực quan của hệ thống chữa cháy tự động với hai trụ phun xoay theo vùng: trụ $P_A$ (tọa độ $(-11{,}5; 4; -0{,}25)$) phục vụ dãy A1/A2 quét góc $180^\circ$ về phía $+X$, và trụ $P_B$ (tọa độ $(11{,}5; 4; -0{,}25)$) phục vụ dãy B1/B2 quét góc $180^\circ$ về phía $-X$ với bán kính phủ danh định $R = 10\text{ m}$. Khi nhận sự kiện báo cháy, Web 3D kích hoạt hiệu ứng hạt nước (Particle system) quét hình nón để trực quan hóa thao tác dập lửa tại các ô đỗ.
+\subsubsection{W07. Thuật toán tính tiền cước gửi xe tự động}
+Máy chủ Node-RED là đơn vị duy nhất thực thi thuật toán tính phí:
+\begin{itemize}
+    \item Miễn phí 10 phút đầu tiên đón trả khách ($0$ đồng).
+    \item Từ phút thứ 11 trở đi: Tính 25.000 đồng cho mỗi khối 60 phút (phần lẻ chưa đủ 60 phút làm tròn lên một khối).
+    \item Mốc bắt đầu tính phí $t_{\mathrm{in}}$ được ghi nhận chính xác tại thời điểm \textbf{xác nhận giao thẻ mô phỏng} (sự kiện \texttt{CARD\_DISPENSED}), loại bỏ hoàn toàn cơ chế fallback tạm lấy giờ đóng cổng trước đây.
+\end{itemize}
 
-\subsubsection{W04 \& W05. Dẫn đường vào ô và Tạm khóa ô đỗ}
-Khi xe quẹt thẻ vào cổng và được Node-RED cấp ô, Web Mô hình bãi xe 3D tự động sinh đường cong uốn lượn (Spline) dẫn đường cho xe di chuyển vào đúng ô đỗ. Khi một ô bị hư hỏng sàn hoặc cần dọn dẹp, nhân viên có thể bấm tạm khóa ô đó trên FlowFuse Dashboard để Node-RED không cấp ô này cho xe mới.
-
-\subsubsection{W06 \& W07. Theo dõi lượt xe và Tính tiền tự động}
-Mỗi xe vào bãi sẽ tạo một dòng quản lý trên FlowFuse Dashboard gồm mã thẻ, biển số xe, vị trí đỗ và giờ vào. Máy chủ IoT Node-RED tự động đếm thời gian và tính tiền cước gửi xe theo bảng giá quy định một cách minh bạch, sau đó đồng bộ số liệu hiển thị lên Dashboard.
-
-\subsubsection{W08. Quản lý danh sách thẻ}
-Giao diện quản lý thẻ trên FlowFuse Dashboard cho phép nhân viên thêm thẻ mới vào hệ thống, đăng ký thẻ tháng cho khách quen và khóa ngay các thẻ bị mất trên Đám mây Supabase để người lạ không dùng thẻ đó lấy trộm xe ra ngoài.
-
-\subsubsection{W09. Điều khiển từ xa}
-Nhân viên có quyền có thể thao tác trên FlowFuse Dashboard để gửi yêu cầu mở cổng ưu tiên hoặc xác nhận đối chiếu thủ công đến Node-RED; mỗi can thiệp phải ghi tài khoản, lý do, thời điểm và yêu cầu liên quan. Các thao tác thử báo động lửa/gas và reset an toàn cũng có sẵn trên giao diện; lệnh reset chỉ được Node-RED và ESP32 chấp nhận khi điều kiện an toàn thỏa mãn.
-
-\subsubsection{W10. Báo động tức thời qua Telegram}
-Khi bãi xe phát hiện có khói gas hoặc bảo vệ bấm nút khẩn cấp, Mạch ESP32 gửi thông điệp MQTT lên broker EMQX; Máy chủ IoT Node-RED bắt sự kiện và tự động gọi Telegram Bot API gửi thông báo cảnh báo đỏ đến điện thoại của ban quản lý ngay khi phát hiện sự cố.
-
-\subsubsection{W11 \& W12. Tra cứu lịch sử và Xử lý mất thẻ}
-FlowFuse Dashboard cho phép tìm kiếm nhanh lịch sử các lượt gửi xe theo ngày hoặc mã thẻ từ Đám mây Supabase. Khi khách làm mất thẻ từ, nhân viên dùng công cụ này tra cứu lại đúng giờ xe vào bãi để tính tiền và lập biên bản xuất bãi.
-
-\subsubsection{W13 \& W14. Báo cáo doanh thu và Cài đặt tham số}
-FlowFuse Dashboard tự tổng hợp doanh thu theo ngày và cho phép xuất dữ liệu ra file Excel từ Supabase. Quản trị viên có thể trực tiếp đổi giá tiền gửi xe hoặc chỉnh độ nhạy cảm biến báo cháy trên trang cấu hình, lưu trữ đồng bộ vào Supabase mà không cần nạp lại mã nguồn.
-
-\subsubsection{W15. Lưu trữ đám mây Supabase}
-Toàn bộ thông tin gửi xe, tiền thu và nhật ký báo cháy được Node-RED lưu an toàn trên Đám mây Supabase (PostgreSQL) qua HTTPS REST API, dữ liệu đã ghi nhận thành công lên đám mây sẽ được lưu trữ an toàn lâu dài.
-
-\subsubsection{W16. Kiểm tra mất mạng}
-Máy chủ IoT Node-RED và FlowFuse Dashboard liên tục kiểm tra tín hiệu nhịp tim từ Mạch ESP32 qua MQTT. Nếu quá 15 giây không nhận được dữ liệu, Dashboard sẽ báo động đỏ để nhân viên kiểm tra lại dây mạng hoặc bộ phát Wi-Fi.
-
-\subsubsection{W17. Nhận dạng biển số xe}
-Module Camera AI (Python) đóng vai trò là cảm biến thị giác thông minh phục vụ hai góc quan sát độc lập tại cổng: camera làn vào \texttt{CAM\_IN} (bố trí tại tọa độ $(-4; 2; 8{,}5)$ nhìn từ trong cổng ra xe vào) và camera làn ra \texttt{CAM\_OUT} (bố trí tại tọa độ $(4; 2; 17{,}5)$ nhìn từ ngoài cổng vào xe ra). Chuỗi xử lý thị giác máy tính bao gồm: (1) Tiếp nhận ảnh chụp hoặc video mẫu do người dùng tải lên gắn với nhãn chiều Vào/Ra; (2) Mô hình học sâu YOLO xác định tọa độ khung chứa biển số (bounding box); (3) Cắt tách vùng ảnh biển số; (4) Sử dụng công cụ nhận dạng ký tự quang học (OCR) để đọc các ký tự chữ và số; (5) Chuẩn hóa chuỗi ký tự theo quy chuẩn biển số xe và gửi gói tin kết quả JSON kèm \texttt{request\_id} lên kênh MQTT hoặc HTTP endpoint của Node-RED. Module Camera AI là dịch vụ phụ trợ xử lý ảnh, không tự quyết định mở cổng.
-
-\subsubsection{W18. Đối chiếu thẻ--biển số xe}
-Máy chủ IoT Node-RED quyết định nghiệp vụ đối chiếu thẻ và biển số. Lúc vào, sau khi thẻ hợp lệ, kết quả nhận dạng từ Camera AI đạt yêu cầu và còn chỗ, Node-RED tạo liên kết thẻ--biển số trong phiên mới lưu trên Supabase. Lúc ra, biển số đã chuẩn hóa phải trùng với biển số lúc vào của đúng phiên đang mở. Nếu không khớp, luồng tự động của Node-RED không duyệt mở cổng. Ngoại lệ gồm báo động khẩn cấp và đối chiếu thủ công được nhân viên có quyền xác nhận trên FlowFuse Dashboard có ghi lý do.
-
-\subsection{Quy trình xe vào bãi kết hợp đối chiếu biển số}
-
-Quy trình đón xe vào bãi gắn liền với nhận dạng biển số gồm 6 bước chặt chẽ:
+\subsubsection{W08. Quản lý vòng đời thẻ RFID trong kho RAM}
+Hệ thống demo duy trì kho thẻ mẫu trong RAM gồm 4 UID: \texttt{CARD\_VIP\_01}, \texttt{CARD\_CAR\_02}, \texttt{CARD\_CAR\_03}, \texttt{CARD\_CAR\_04}. Chu trình trạng thái của từng thẻ được kiểm soát chặt chẽ qua 6 trạng thái:
 \begin{enumerate}
-    \item \textbf{Xe đến cổng vào và dừng trước vạch STOP}: Trên Web Mô hình bãi xe 3D (Digital Twin), ô tô xuất phát từ làn đường đô thị, giảm tốc và dừng ngay ngắn trước vạch sơn STOP cạnh trạm barie cổng vào.
-    \item \textbf{Quẹt thẻ và kích hoạt Camera AI}: Tài xế quẹt thẻ từ vào đầu đọc RC522 (trên Wokwi hoặc nút quẹt thẻ ảo). ESP32 gửi mã thẻ lên Máy chủ IoT Node-RED qua MQTT. Đồng thời, Module Camera AI (Python) ghi nhận ảnh chụp xe tại cổng vào, phát hiện vùng biển số (YOLO) và đọc ký tự (OCR), sau đó gửi chuỗi biển số kèm mã yêu cầu \texttt{request\_id} lên MQTT về cho Node-RED.
-    \item \textbf{Node-RED kiểm tra thẻ, biển số và sức chứa}: Máy chủ IoT Node-RED kiểm tra tính hợp lệ của thẻ (thẻ đã đăng ký, không bị khóa, chưa có phiên đỗ xe đang mở), kiểm tra kết quả nhận dạng biển số có đạt ngưỡng tin cậy hay không, và đối soát số chỗ trống khả dụng $C_{\mathrm{available}} > 0$.
-    \item \textbf{Tạo phiên gửi xe và cấp ô}: Khi các điều kiện đều thỏa mãn, Node-RED tạo một phiên gửi xe mới trên Đám mây Supabase qua HTTPS REST API liên kết chặt chẽ mã thẻ với biển số xe vào, tự động cấp ô trống đầu tiên theo thứ tự ưu tiên (A1 $\to$ A2 $\to$ B1 $\to$ B2), đồng thời kích hoạt trạng thái giữ quyền ô $A_i = 1$. Mốc $t_{\mathrm{in}}$ được lấy từ thời điểm Node-RED nhận yêu cầu quẹt thẻ đã dẫn tới lượt vào được duyệt.
-    \item \textbf{Mở barie cho xe vào}: Node-RED gửi lệnh qua MQTT (broker EMQX) cho Mạch ESP32 quay servo mở barie 90 độ, bật đèn LED xanh và hiển thị biển số nhận dạng cùng vị trí ô đỗ trên LCD1602; đồng thời Web Mô hình bãi xe 3D đồng bộ mở thanh chắn ảo. Xe 3D chạy qua cổng lần lượt kích hoạt cảm biến trước cổng $S_1$ rồi đến cảm biến sau cổng $S_2$. Khi đuôi xe qua khỏi $S_2$, barie tự động hạ xuống đóng cổng.
-    \item \textbf{Xe vào ô đỗ}: Trên Web Mô hình bãi xe 3D, ô tô di chuyển theo đường cong quỹ đạo vào đúng vị trí ô được cấp. Cảm biến tại ô nhận diện có xe ($S_i = 1$), Mạch ESP32 gửi thông điệp MQTT để Node-RED giải phóng quyền giữ ô ($A_i = 0$), đổi màu ô sang màu đỏ trên Web 3D và đồng bộ trạng thái lên FlowFuse Dashboard cùng Đám mây Supabase. Nếu quá ba phút chưa phát hiện xe tại ô, Node-RED phát cảnh báo trên Dashboard để nhân viên kiểm tra; chỉ nhả quyền khi nhân viên xác nhận ô không còn được sử dụng.
+    \item \texttt{IDLE}: Thẻ rảnh rỗi nằm trong ngăn chứa máy phát, sẵn sàng cấp cho xe mới.
+    \item \texttt{HELD}: Thẻ được giữ tạm thời khi có yêu cầu vào hợp lệ, đang chờ phần cứng phản hồi ACK.
+    \item \texttt{DISPENSED}: Thẻ đã nhả ra cho tài xế cầm tại sự kiện xác nhận giao thẻ (bắt đầu tính phí).
+    \item \texttt{IN\_USE}: Xe đã đi qua barie an toàn, thẻ chính thức gắn chặt với phiên gửi xe đang hoạt động trong bãi.
+    \item \texttt{NEEDS\_RECOVERY}: Thẻ vật lý đã giao ra ngoài nhưng xe quay đầu không vào, hoặc xe ra qua cổng nhưng nhân viên chưa nhận lại thẻ. Thẻ này bị khóa khỏi kho cấp mới cho đến khi nhân viên bấm thu hồi.
+    \item \texttt{NEEDS\_RECONCILIATION}: Xe đã qua cổng vào nhưng thiếu bằng chứng giao thẻ hợp lệ. Cả ô đỗ và UID thẻ đều bị khóa giữ để nhân viên đối soát.
 \end{enumerate}
 
-\subsection{Quy trình xe ra bãi, đối chiếu thẻ--xe và thu phí}
+\subsubsection{W09. Hoàn thiện thao tác điều hành và đối soát trên FlowFuse Dashboard}
+Giao diện điều hành \texttt{parking\_confirm} trên FlowFuse Dashboard được thiết kế chuẩn mực với 3 khối chức năng phân định rõ ràng:
+\begin{enumerate}
+    \item \textbf{Khối thu phí cabin lượt ra}: Cung cấp nút bấm "\textbf{Đã thu tiền và nhận lại thẻ}". Nút này bị vô hiệu hóa (disabled) khi cabin không có xe chờ; khi có xe quẹt thẻ ra (\texttt{PAYMENT\_PENDING}), nút sáng lên và hiển thị rõ: \texttt{"Lượt: [turn\_id] | Thẻ: [card\_id]"}. Khi bấm, trình duyệt gửi mã \texttt{turn\_id} của chính lượt đang hiển thị (bỏ đọc từ context máy chủ), ngăn chặn hoàn toàn việc xác nhận nhầm lượt xe sau.
+    \item \textbf{Khối thẻ chờ thu hồi (\texttt{NEEDS\_RECOVERY})}: Hiển thị danh sách các thẻ vật lý đang lưu lạc bên ngoài (do xe lấy thẻ rồi quay đầu, hoặc xe ra thiếu nhận thẻ) kèm các nút bấm màu cam: \texttt{"Thu hồi UID [cid]"}. Khi nhân viên nhận lại thẻ vật lý và bấm nút, thẻ được chuyển từ \texttt{NEEDS\_RECOVERY} về lại \texttt{IDLE} trong kho rảnh.
+    \item \textbf{Khối hồ sơ đối soát (\texttt{NEEDS\_RECONCILIATION})}: Hiển thị chi tiết từng hồ sơ đối soát chưa rõ xe có còn trong bãi (gồm \texttt{UID}, \texttt{Ô đỗ} và \texttt{Mã lệnh mở cổng}), cung cấp hai lựa chọn thao tác gắn chặt với hồ sơ đang chọn:
+    \begin{itemize}
+        \item \textit{Lựa chọn 1: "Xe đang đỗ — xác nhận phiên"} (lệnh \texttt{CONFIRM\_AUDIT}): Nhân viên kiểm tra camera thấy xe thực tế đã vào đỗ đúng ô; bấm nút này để kích hoạt phiên đỗ xe trong \texttt{sessions}, chuyển thẻ sang \texttt{IN\_USE}, giữ ô và xóa hồ sơ đối soát.
+        \item \textit{Lựa chọn 2: "Xe không còn trong bãi, đã nhận lại thẻ — nhả ô và UID"} (lệnh \texttt{RECOVER\_CARD}): Nhân viên kiểm tra thấy xe đã lùi ra ngoài và đã thu hồi lại thẻ; bấm nút này để lập tức giải phóng cả ô đỗ về tự do (\texttt{FREE}) và trả UID thẻ về kho rảnh (\texttt{IDLE}).
+    \end{itemize}
+\end{enumerate}
+
+\subsubsection{W10--W18. Các chức năng bổ trợ và phân định thiết kế dự kiến}
+\begin{itemize}
+    \item \textbf{Báo động Telegram (W10)}: Thiết kế dự kiến trong đề cương môn học, sườn thư mục \path{integrations/telegram/} sẵn sàng tiếp nhận token và chat ID để gửi tin nhắn cảnh báo đỏ khi có cháy.
+    \item \textbf{Lưu trữ Đám mây Supabase (W15)}: Thiết kế dự kiến trong đề cương môn học, sườn thư mục \path{supabase/} cấu hình sẵn schema PostgreSQL để lưu trữ phiên đỗ bền vững qua HTTPS REST API.
+    \item \textbf{Nhận dạng biển số Camera AI YOLO (W17)}: Thiết kế dự kiến, sườn thư mục \path{ai/} gồm các script Python định hướng chạy mô hình YOLOv8 phát hiện biển số và OCR đọc ký tự từ ảnh mẫu tải lên cho hai góc quan sát \texttt{CAM\_IN} và \texttt{CAM\_OUT}.
+    \item \textbf{Đối chiếu thẻ--biển số xe (W18)}: Định hướng đối chiếu logic hai chiều; hiện tại hệ thống tập trung hoàn thiện tuyệt đối chu trình RFID, mã lượt \texttt{turn\_id}, mã lệnh điều khiển \texttt{gate\_command\_id} và quy trình đối soát an toàn.
+\end{itemize}
+
+\subsection{Quy trình xe vào bãi kết hợp luồng cấp thẻ RFID tự động}
+
+Quy trình đón xe vào bãi theo luồng cấp thẻ RFID mới gồm 6 bước chặt chẽ:
+\begin{enumerate}
+    \item \textbf{Xe đến cổng vào và dừng trước vạch STOP}: Trên Web Mô hình bãi xe 3D, ô tô di chuyển đến cổng làn vào bên trái, dừng ngay ngắn trước vạch STOP cạnh trụ máy phát thẻ tự động.
+    \item \textbf{Bấm nút "Lấy thẻ"}: Khách bấm nút xanh trên máy phát thẻ (trên Web 3D hoặc bấm nút GPIO17 trên Wokwi). ESP32 gửi bản tin \texttt{DISPENSE\_REQUEST} kèm \texttt{request\_id} lên kênh \texttt{requests} của Node-RED. Bản tin không gửi kèm UID thẻ.
+    \item \textbf{Node-RED kiểm tra bãi xe và giữ thẻ rảnh}: Node-RED kiểm tra sức chứa khả dụng $C_{\mathrm{available}} > 0$ và kho thẻ rảnh. Nếu bãi đầy hoặc hết thẻ, Node-RED phát lệnh từ chối \texttt{REJECT\_ENTRY} và thông báo \texttt{REQUEST\_REJECTED}. Nếu đủ điều kiện, Node-RED giữ một UID rảnh (chuyển sang \texttt{HELD}) và giữ một ô trống theo ưu tiên A1 $\to$ A2 $\to$ B1 $\to$ B2.
+    \item \textbf{Lệnh mở barie và xác nhận phần cứng (ACK)}: Node-RED sinh mã lệnh duy nhất \texttt{gate\_command\_id} và phát lệnh \texttt{APPROVE\_ENTRY} xuống ESP32. ESP32 nhận lệnh, kiểm tra tính hợp lệ và gửi lại bản tin \texttt{COMMAND\_ACK} (\texttt{accepted: true}).
+    \item \textbf{Nhả thẻ và ghi mốc tính phí}: Máy phát thẻ mô phỏng nhả thẻ ra khe; hoạt ảnh tài xế trên Web 3D rút thẻ về buồng lái. Sự kiện xác nhận giao thẻ \texttt{CARD\_DISPENSED} mang đúng \texttt{gate\_command\_id} và UID được gửi lên Node-RED. Node-RED ghi nhận mốc thời gian bắt đầu tính phí $t_{\mathrm{in}}$, chuyển thẻ sang \texttt{DISPENSED}; servo barie quay mở $90^\circ$.
+    \item \textbf{Xe qua cổng và tạo phiên}: Xe di chuyển qua cổng, Web 3D gửi cảm biến ảo \texttt{VEHICLE\_CLEARED}, ESP32 gửi sự kiện đóng barie \texttt{BARRIER\_CLOSED} mang đúng \texttt{gate\_command\_id} sau ACK. Node-RED chính thức lưu phiên vào \texttt{sessions}, chuyển thẻ sang \texttt{IN\_USE} và barie hạ xuống đóng cổng. \textit{Trường hợp xe qua cổng nhưng thiếu sự kiện giao thẻ hợp lệ}: Node-RED lập tức tạo hồ sơ đối soát \texttt{audit\_records}, khóa giữ cả ô và UID để nhân viên xử lý.
+\end{enumerate}
+
+\subsection{Quy trình xe ra bãi, chốt cước và thu hồi thẻ tại cabin}
 
 Quy trình xuất bãi và thanh toán gồm 6 bước kiểm soát an toàn:
 \begin{enumerate}
-    \item \textbf{Xe rời ô đỗ}: Xe lùi ra khỏi ô đỗ trên Web Mô hình bãi xe 3D, cảm biến tại ô nhận biết ô đã trống ($S_i = 0$), Mạch ESP32 gửi bản tin MQTT để Node-RED cập nhật lại số chỗ khả dụng của bãi xe và đồng bộ trạng thái lên FlowFuse Dashboard.
-    \item \textbf{Đến cổng xuất bãi và quẹt thẻ}: Xe chạy đến cổng ra và dừng trước vạch xuất bãi. Tài xế quẹt thẻ vào đầu đọc RC522. Mạch ESP32 gửi mã thẻ qua MQTT về Máy chủ IoT Node-RED để tra cứu phiên gửi xe đang hoạt động trong Đám mây Supabase.
-    \item \textbf{Camera AI nhận dạng biển số ra}: Module Camera AI (Python) chụp ảnh xe tại cổng xuất bãi, nhận dạng chuỗi ký tự biển số và gửi về Node-RED kèm \texttt{request\_id} định danh chiều ra.
-    \item \textbf{Đối chiếu biển số và tính cước phí}: Máy chủ IoT Node-RED so sánh chuỗi ký tự biển số xe lúc ra với biển số xe lúc vào đã lưu trong phiên gửi của thẻ trên Supabase:
-    \begin{itemize}
-        \item \textit{Trường hợp khớp biển số}: Node-RED sử dụng thời điểm nhận yêu cầu quẹt thẻ ra tương ứng làm mốc $t_{\mathrm{out}}$, tính tổng số phút gửi xe $m$ và chốt số tiền cước phí $P(m)$ theo biểu phí quy định. Số tiền và biển số khớp được gửi qua MQTT hiển thị lên LCD1602 tại cổng và đồng bộ lên FlowFuse Dashboard của nhân viên.
-        \item \textit{Trường hợp không khớp hoặc không đọc được}: Node-RED không gửi lệnh mở cổng, Mạch ESP32 giữ barie đóng chặt, bật đèn đỏ; Node-RED phát cảnh báo trên FlowFuse Dashboard để nhân viên trực ban kiểm tra xử lý.
-    \end{itemize}
-    \item \textbf{Xác nhận thanh toán}: Nhân viên kiểm tra thông tin đối chiếu trên FlowFuse Dashboard, thu tiền từ tài xế và bấm xác nhận ``Đã thu tiền'' trên Dashboard để gửi yêu cầu chuyển trạng thái thanh toán của phiên sang hoàn tất.
-    \item \textbf{Mở barie rời bãi}: Sau khi thanh toán được xác nhận, Node-RED gửi lệnh MQTT qua broker EMQX cho Mạch ESP32 mở thanh chắn barie 90 độ; Web Mô hình bãi xe 3D đồng bộ mở barie ảo để xe tiến ra làn đường thành phố. Xe qua cổng kích hoạt lần lượt cảm biến sau cổng $S_2$ rồi đến trước cổng $S_1$. Khi xe qua hết $S_1$, barie tự động hạ xuống đóng cổng, phiên gửi xe kết thúc và doanh thu được Node-RED lưu chính thức lên Đám mây Supabase.
+    \item \textbf{Xe rời ô và đến cabin xuất bãi}: Xe lùi ra khỏi ô đỗ trên Web 3D, di chuyển đến trước cabin bảo vệ ở làn ra bên phải và dừng trước vạch xuất bãi.
+    \item \textbf{Quét thẻ RFID tại cabin}: Tài xế quẹt thẻ vào đầu đọc cabin (nút quét ảo trên Web 3D hoặc nút GPIO15 trên Wokwi). ESP32 gửi bản tin \texttt{SCAN\_NFC} kèm UID thẻ và mã lượt \texttt{turn\_id} lên kênh \texttt{requests}.
+    \item \textbf{Tra cứu phiên, tính cước và hiển thị}: Node-RED tra cứu phiên trong \texttt{sessions}, tính tổng số phút gửi $m$ và cước phí $P(m)$ theo biểu phí thực tế. Gói tin \texttt{PAYMENT\_PENDING} được phát lên kênh \texttt{events} hiển thị số tiền lên LCD1602 và đồng bộ lên FlowFuse Dashboard. Barie giữ nguyên $0^\circ$ đóng chặt.
+    \item \textbf{Nhân viên xác nhận thu tiền và nhận lại thẻ}: Nhân viên nhận tiền và nhận lại thẻ vật lý từ tài xế, sau đó bấm nút "\textbf{Đã thu tiền và nhận lại thẻ}" trên FlowFuse Dashboard. Trình duyệt gửi gói tin \texttt{CONFIRM\_PAYMENT} mang đúng mã lượt \texttt{turn\_id} đang hiển thị.
+    \item \textbf{Lệnh mở barie ra và xác nhận ACK}: Node-RED kiểm tra khớp \texttt{turn\_id}, ghi nhận đã thu tiền (\texttt{paidFee}), sinh mã lệnh mở \texttt{gate\_command\_id} và phát lệnh \texttt{APPROVE\_EXIT} xuống ESP32. ESP32 phản hồi \texttt{COMMAND\_ACK} và quay servo mở barie $90^\circ$.
+    \item \textbf{Xe qua cổng an toàn và thu hồi thẻ về kho}: Xe tiến ra đường đô thị. Khi xe qua cổng, ESP32 gửi sự kiện \texttt{BARRIER\_CLOSED} mang đúng \texttt{gate\_command\_id} sau ACK. Node-RED xóa phiên khỏi \texttt{sessions}, thu hồi UID về kho rảnh \texttt{IDLE} (sẵn sàng cấp cho xe mới) và barie đóng lại. \textit{Nếu xe chưa ra khỏi cổng}: Khoản cước đã thu \texttt{paidFee} và phiên gửi xe tiếp tục được bảo lưu nguyên vẹn, không bị mất dữ liệu.
 \end{enumerate}
 
-\subsection{Xử lý các tình huống biên và ngoại lệ trong nhận dạng biển số}
+\subsection{Xử lý các tình huống biên, ngoại lệ và nhánh đối soát an toàn}
 
-Để đảm bảo hệ thống vận hành an toàn, tin cậy và không bị ách tắc tại cổng, các kịch bản ngoại lệ được thiết kế xử lý theo nguyên tắc an toàn:
+Để đảm bảo hệ thống vận hành liên tục và không bị thất thoát thẻ hoặc khóa nhầm ô đỗ, các kịch bản ngoại lệ được thiết kế xử lý theo nguyên tắc an toàn:
 \begin{enumerate}
-    \item \textbf{Ảnh mờ, không tìm thấy biển hoặc độ tin cậy thấp}: Nếu mô hình YOLO của Camera AI không phát hiện được khung biển số hoặc OCR có điểm tin cậy dưới ngưỡng quy định, dịch vụ AI trả kết quả lỗi về Node-RED. Node-RED từ chối mở barie tự động, gửi thông báo lỗi lên FlowFuse Dashboard yêu cầu chụp lại ảnh rõ nét hơn.
-    \item \textbf{Phát hiện nhiều biển số trong một khung ảnh}: Nếu ảnh có nhiều biển số, Module Camera AI không tự chọn biển có diện tích lớn nhất mà gắn cờ cảnh báo. Node-RED gửi thông báo lên FlowFuse Dashboard yêu cầu cung cấp lại ảnh chỉ có xe cần xử lý, hoặc nhân viên chuyển sang đối chiếu thủ công có ghi nhận lý do.
-    \item \textbf{Mất kết nối dịch vụ AI}: Nếu kết nối đến Module Camera AI Python bị gián đoạn hoặc phản hồi quá thời gian chờ dự kiến cấu hình khi triển khai, Node-RED ghi nhận sự cố, báo lỗi dịch vụ trên FlowFuse Dashboard và giữ nguyên trạng thái đóng cổng, tuyệt đối không sử dụng kết quả nhận dạng cũ của lượt xe trước để phê duyệt cho lượt xe sau.
-    \item \textbf{Định danh gắn kết theo yêu cầu (Request ID)}: Node-RED cấp request\_id cho từng yêu cầu vào/ra, gắn mã thẻ, chiều di chuyển và phiên liên quan. Node-RED chỉ tiếp nhận kết quả từ Camera AI đã cấu hình và kiểm tra định danh với yêu cầu đang chờ; không dùng chuỗi biển số tự khai làm kết quả AI.
-    \item \textbf{Quyền can thiệp thủ công của nhân viên}: Khi nhận dạng thất bại hoặc biển số không khớp, nhân viên có quyền kiểm tra thông tin xe/phiên trên FlowFuse Dashboard và chọn ``Xác nhận đối chiếu thủ công''. Trong bản demo, đây là thao tác mô phỏng có yêu cầu nhập lý do, lưu tài khoản và thời điểm vào Supabase. Thao tác chỉ thay thế bước đối chiếu tự động: lượt vào vẫn phải có thẻ hợp lệ và còn ô khả dụng; lượt ra phải có đúng phiên và hoàn tất xác nhận thu phí trước khi Node-RED gửi lệnh mở cổng.
-    \item \textbf{Ưu tiên tuyệt đối của chế độ khẩn cấp}: Khi có tín hiệu báo cháy từ cảm biến MQ-2 hoặc bảo vệ nhấn nút báo động khẩn cấp tại trạm, Mạch ESP32 mô phỏng trên Wokwi lập tức nâng servo barie lên 90 độ và khóa cứng để thoát hiểm ngay tại chỗ mà không chờ Camera AI, Node-RED hay xác nhận thu phí. Lượt xử lý thông thường đang chờ không được dùng kết quả AI đến muộn để tự mở lại cổng sau reset. Các phiên và khoản phí đã ghi nhận trên Supabase được giữ nguyên để đối soát sau sự cố.
+    \item \textbf{Xe lấy thẻ rồi quay đầu không vào (\texttt{passage\_confirmed: false})}: Khi xe đã nhận thẻ (thẻ đã \texttt{DISPENSED}) nhưng không qua cổng mà lùi lại, Node-RED lập tức giải phóng quyền giữ ô đỗ về tự do (\texttt{FREE}), đồng thời chuyển trạng thái UID sang \texttt{NEEDS\_RECOVERY}. Thẻ này bị khóa khỏi kho cấp mới và hiển thị trên Dashboard để bảo vệ thu hồi về tủ.
+    \item \textbf{Sự cố mất kết nối hoặc mất ACK khi cấp thẻ}: Nếu lệnh mở cổng gửi đi nhưng không nhận được \texttt{COMMAND\_ACK} từ ESP32 (hoặc xảy ra báo cháy khi thẻ còn ở trạng thái \texttt{HELD} chưa giao), Node-RED tự động hoàn trả UID về lại \texttt{IDLE} trong kho rảnh vì xác định thẻ chưa nhả ra ngoài.
+    \item \textbf{Xe qua cổng vào nhưng thiếu xác nhận giao thẻ}: Khi xe vượt qua cổng (có \texttt{BARRIER\_CLOSED}) nhưng hệ thống chưa ghi nhận sự kiện nhả thẻ \texttt{CARD\_DISPENSED} hợp lệ, Node-RED không mở phiên bình thường mà tạo hồ sơ đối soát \texttt{audit\_records} lưu giữ: UID, ô đỗ và mã lệnh mở. Ô đỗ và UID thẻ đều bị khóa không cấp lại cho đến khi nhân viên chọn 1 trong 2 giải pháp trên Dashboard:
+    \begin{itemize}
+        \item \textit{Xe đang đỗ}: Nhân viên xác nhận xe thực tế đang nằm trong ô $\to$ Kích hoạt phiên đỗ xe chính thức, thẻ sang \texttt{IN\_USE}, giữ ô.
+        \item \textit{Xe đã rời đi}: Nhân viên xác nhận xe đã quay đầu ra ngoài $\to$ Xóa hồ sơ đối soát, giải phóng ô về \texttt{FREE} và trả UID về kho rảnh \texttt{IDLE}.
+    \end{itemize}
+    \item \textbf{Ràng buộc thao tác gắn đúng hồ sơ đang hiển thị}: Mọi nút bấm trên Dashboard đều mang định danh cụ thể (\texttt{turn\_id}, \texttt{card\_id}, \texttt{gate\_command\_id}). Thao tác gửi mã cũ của lượt trước hoặc hồ sơ không còn tồn tại lập tức bị từ chối, không làm ảnh hưởng đến lượt xe đang phục vụ.
+    \item \textbf{Ưu tiên tuyệt đối của chế độ khẩn cấp}: Khi có tín hiệu báo cháy MQ-2 hoặc nhấn nút khẩn cấp, Mạch ESP32 lập tức nâng servo barie $90^\circ$ tại chỗ mà không chờ máy chủ hay lệnh MQTT. Lượt xử lý thông thường đang chờ không được dùng kết quả cũ để tự mở lại cổng sau khi reset an toàn.
 \end{enumerate}
 
 \subsection{Thuật toán tính cước phí gửi xe thực tế}
 
-Nhóm đề xuất biểu phí minh họa 25.000 đồng mỗi khối 60 phút, áp dụng chính sách miễn phí như sau:
+Biểu phí đỗ xe được áp dụng thống nhất 25.000 đồng mỗi khối 60 phút, với chính sách miễn phí 10 phút đầu đón trả khách:
 \begin{itemize}
-    \item Dưới hoặc bằng 10 phút đầu: Miễn phí (0 đồng), tạo điều kiện cho các xe vào đón trả người hoặc quay đầu.
+    \item Dưới hoặc bằng 10 phút: Miễn phí (0 đồng).
     \item Trên 10 phút: Cứ mỗi khối 60 phút tính 25.000 đồng (chưa hết 60 phút vẫn làm tròn thành một khối).
 \end{itemize}
 
-Gọi $t_{\mathrm{in}}$ và $t_{\mathrm{out}}$ là thời điểm Máy chủ IoT Node-RED nhận yêu cầu quẹt thẻ vào/ra tương ứng, tính bằng mili giây Unix timestamp. Mốc vào chỉ được gắn vào phiên sau khi yêu cầu vào được duyệt; mốc ra chỉ được dùng để chốt phí sau khi đối chiếu tự động hoặc thủ công hợp lệ. Tổng thời gian gửi xe tính theo phút nguyên bằng phép làm tròn xuống:
+Gọi $t_{\mathrm{in}}$ là mốc thời gian ghi nhận tại sự kiện giao thẻ thành công (\texttt{CARD\_DISPENSED}), $t_{\mathrm{out}}$ là mốc thời gian nhận yêu cầu quẹt thẻ xuất bãi tại cabin, tính bằng mili giây Unix timestamp. Tổng thời gian gửi xe tính theo phút nguyên:
 \begin{equation}
 m = \left\lfloor \frac{t_{\mathrm{out}} - t_{\mathrm{in}}}{60\,000} \right\rfloor \quad (\text{phút})
 \end{equation}
-Chính sách ân hạn và làm tròn: Nhóm quy ước thời gian ân hạn là trọn vẹn 10 phút đầu (ứng với $m \le 10$, tức từ 0 phút 00 giây đến 10 phút 59 giây thực tế), cước phí bằng 0 đồng. Bắt đầu từ phút thứ 11 trở đi ($m \ge 11$), cước phí tính từ khối 60 phút đầu tiên (25.000 đồng).
 
 Công thức tính số tiền phí $P(m)$ (đồng) là:
 \begin{equation}
@@ -337,15 +369,13 @@ P(m) = \begin{cases}
 \end{cases}
 \end{equation}
 
-Về mặt thuật toán dự kiến triển khai trên Máy chủ IoT Node-RED, số khối giờ tính phí $B(m)$ được xác định bằng phép chia nguyên:
+Số khối giờ tính phí $B(m)$ được xác định bằng phép chia nguyên:
 \begin{equation}
 B(m) = \begin{cases}
 0 & \text{khi } m \le 10 \\
 \left\lfloor \dfrac{(m - 10) + 59}{60} \right\rfloor & \text{khi } m > 10
 \end{cases}
 \end{equation}
-
-Máy chủ IoT Node-RED đóng vai trò là nơi duy nhất thực hiện thuật toán tính toán và chốt cước phí chính thức của từng phiên gửi xe. Màn hình LCD1602 tại cổng và Web Điều hành FlowFuse Dashboard của nhân viên chỉ nhận số tiền do Node-RED tính toán gửi về để hiển thị.
 
 Bảng~\ref{tab:bang-phi} mô tả chi tiết số tiền thu tại các mốc thời gian thực tế:
 
@@ -375,33 +405,31 @@ Bảng~\ref{tab:bang-phi} mô tả chi tiết số tiền thu tại các mốc t
 
 Mô hình trạng thái kiểm soát sức chứa của từng ô đỗ $i \in \{1, 2, 3, 4\}$:
 \begin{itemize}
-    \item $S_i$: Trạng thái cảm biến hồng ngoại tại ô ($S_i = 1$ khi có xe đè lên cảm biến, $S_i = 0$ khi ô trống).
-    \item $A_i$: Trạng thái giữ quyền ô ($A_i = 1$ khi yêu cầu vào đã được Node-RED duyệt đầy đủ và xe đang di chuyển tới ô, hoặc ô đang được nhân viên tạm khóa sửa chữa trên FlowFuse Dashboard; $A_i = 0$ khi ô tự do).
-    \item Quyền giữ ô $A_i$ được kích hoạt ($A_i = 1$) ngay khi Máy chủ IoT Node-RED duyệt đầy đủ yêu cầu vào và cấp ô, và giải phóng ($A_i = 0$) khi xe đã vào vị trí ô ($S_i = 1$) hoặc khi nhân viên xác nhận hoàn trả trên FlowFuse Dashboard sau cảnh báo quá ba phút chưa có xe vào ô. Đối với ô tạm khóa bảo trì, trạng thái $A_i = 1$ được duy trì cố định và chỉ được giải phóng khi nhân viên chủ động mở khóa trên Dashboard.
+    \item $S_i$: Trạng thái cảm biến hồng ngoại tại ô ($S_i = 1$ khi có xe đỗ, $S_i = 0$ khi ô trống).
+    \item $A_i$: Trạng thái giữ quyền ô ($A_i = 1$ khi yêu cầu vào đã được duyệt và xe đang di chuyển tới ô, hoặc ô đang được nhân viên tạm khóa sửa chữa trên Dashboard; $A_i = 0$ khi ô tự do).
+    \item $D_i$: Trạng thái ô đang bị khóa trong hồ sơ đối soát ($D_i = 1$ khi xe đã qua cổng nhưng thiếu xác nhận giao thẻ; $D_i = 0$ khi không có tranh chấp).
 \end{itemize}
 
-Trạng thái ô không khả dụng (bị chiếm dụng, đang giữ chỗ hoặc bị khóa bảo trì) được xác định bởi phép logic:
+Trạng thái ô không khả dụng được xác định bởi phép logic:
 \begin{equation}
-U_i = S_i \lor A_i
+U_i = S_i \lor A_i \lor D_i
 \end{equation}
-
-Cách tính này giúp giải quyết được bài toán thực tế: yêu cầu vào vừa được Node-RED duyệt và cấp ô thì ô đó lập tức được tính là không khả dụng ($A_i = 1$) để xe sau vào không bị cấp trùng ô. Khi xe đã đỗ hẳn vào ô ($S_i = 1$), quyền giữ chỗ được nhả ra ($A_i = 0$) nên hệ thống không bị đếm trừ chỗ hai lần.
 
 Số chỗ trống khả dụng thực tế của bãi xe để cấp cho xe mới:
 \begin{equation}
-C_{\mathrm{available}} = 4 - \sum_{i=1}^{4} U_i = 4 - \sum_{i=1}^{4} (S_i \lor A_i)
+C_{\mathrm{available}} = 4 - \sum_{i=1}^{4} U_i = 4 - \sum_{i=1}^{4} (S_i \lor A_i \lor D_i)
 \end{equation}
 
-Khi có xe vào cổng, nếu $C_{\mathrm{available}} > 0$, Máy chủ IoT Node-RED tự động cấp ô trống đầu tiên theo danh sách ưu tiên định sẵn: từ A1, A2 đến B1, B2.
+Khi có xe yêu cầu vào cổng, nếu $C_{\mathrm{available}} > 0$ và kho thẻ rảnh còn UID, Máy chủ IoT Node-RED tự động cấp ô trống đầu tiên theo thứ tự ưu tiên: A1 $\to$ A2 $\to$ B1 $\to$ B2.
 
 \subsection{Cách hệ thống xử lý khi có báo cháy và kích hoạt nút báo động khẩn cấp}
 
 Khi xảy ra sự cố nguy hiểm, các thành phần trong hệ thống phản ứng theo trình tự an toàn phối hợp:
 \begin{enumerate}
     \item \textbf{Nguồn phát hiện sự cố}: Cảm biến MQ-2 đo nồng độ khói gas vượt ngưỡng ADC 500 (thang đo 0--4095), hoặc bảo vệ trực tiếp nhấn nút báo động khẩn cấp màu đỏ tại trạm kiểm soát.
-    \item \textbf{Mở barie thoát hiểm tại chỗ}: Mạch ESP32 lập tức quay servo nâng thanh chắn lên 90 độ và khóa cứng ở vị trí mở tại chỗ mà không chờ lệnh từ máy chủ hay AI. Mọi lệnh đóng cổng đều bị chặn để dòng xe thoát hiểm nhanh nhất. Đồng thời trên Web Mô hình bãi xe 3D, barie ảo cũng cưỡng chế mở toang 90 độ.
-    \item \textbf{Hú còi và chớp đèn}: Còi báo động tại trạm hú liên tục, đèn đỏ chớp sáng và màn hình LCD1602 hiện thông báo hỏa hoạn khẩn cấp.
-    \item \textbf{Gửi cảnh báo qua Telegram và lưu trữ}: Mạch ESP32 phát bản tin MQTT cảnh báo lên Máy chủ MQTT Broker (EMQX); Máy chủ IoT Node-RED bắt gói tin và gọi Telegram Bot API gửi ngay thông báo đến điện thoại của ban quản lý để lực lượng an ninh đến hỗ trợ kịp thời. Đồng thời sự cố được Node-RED ghi lại vào nhật ký trên Đám mây Supabase và hiển thị banner cảnh báo đỏ trên FlowFuse Dashboard.
+    \item \textbf{Mở barie thoát hiểm tại chỗ}: Mạch ESP32 lập tức quay servo nâng thanh chắn lên 90 độ và khóa cứng ở vị trí mở tại chỗ mà không chờ lệnh từ máy chủ hay mạng. Mọi lệnh đóng cổng đều bị chặn để dòng xe thoát hiểm nhanh nhất. Đồng thời trên Web 3D, barie ảo cũng cưỡng chế mở toang 90 độ.
+    \item \textbf{Kích hoạt đầu ra chữa cháy}: ESP32 bật còi hú liên tục, xuất tín hiệu mức cao tại chân GPIO16 kích hoạt rơ-le bơm nước mô phỏng dập lửa; Web 3D kích hoạt hiệu ứng hạt nước Particle System phun dập lửa tại các ô đỗ.
+    \item \textbf{Gửi cảnh báo và lưu trữ}: Mạch ESP32 phát bản tin MQTT cảnh báo khẩn cấp lên broker EMQX; Node-RED hiển thị banner cảnh báo đỏ trên Dashboard, kích hoạt thiết kế gửi cảnh báo Telegram và lưu nhật ký sự cố.
     \item \textbf{Khôi phục an toàn}: Sau khi dập tắt đám cháy hoặc giải quyết xong sự cố, nồng độ khói hạ về an toàn và nút đỏ đã được nhả ra, bảo vệ nhấn nút Reset tại tủ điện để Mạch ESP32 đưa bãi xe hoạt động bình thường trở lại.
 \end{enumerate}
 
@@ -411,24 +439,22 @@ Khi xảy ra sự cố nguy hiểm, các thành phần trong hệ thống phản
 
 \subsection{Kiến trúc phân tầng của hệ thống}
 
-Mô hình hệ thống bãi đỗ xe thông minh được tổ chức thành 3 tầng kiến trúc với ranh giới trách nhiệm rõ ràng, kết hợp hoàn hảo giữa mô phỏng vật lý và quản lý IoT:
+Hệ thống bãi đỗ xe thông minh được tổ chức thành 3 tầng kiến trúc với ranh giới trách nhiệm rõ ràng, kết hợp chặt chẽ giữa mô phỏng vật lý và quản lý IoT:
 \begin{enumerate}
     \item \textbf{Tầng 1: Thế giới mô phỏng vật lý \& Thu thập tín hiệu}:
     \begin{itemize}
-        \item \textit{Mạch ESP32 mô phỏng trên Wokwi}: Đóng vai trò là bộ vi điều khiển phần cứng tại trạm kiểm soát, quản lý cơ cấu chấp hành servo barie, màn hình LCD1602, còi hú, rơ-le kích hoạt hệ thống phun nước chữa cháy tự động (trụ $P_A, P_B$) và các cảm biến an toàn (khói MQ-2, nút nhấn khẩn cấp, quang $S_1/S_2$). ESP32 có quyền ưu tiên tự mở barie tại chỗ và kích hoạt dập lửa khi phát hiện nguy cơ cháy mà không phụ thuộc vào mạng.
-        \item \textit{Web Mô hình bãi xe 3D (Digital Twin)}: Xây dựng độc lập bằng TypeScript và Three.js, đóng vai trò là mô hình vật lý mô phỏng không gian bãi xe, ô tô di chuyển động học thực tế, đánh lái bánh xe và xe đè các vạch cảm biến ảo, kết nối trực tiếp với MQTT Broker qua WebSocket.
+        \item \textit{Mạch ESP32 mô phỏng trên Wokwi}: Đóng vai trò là bộ vi điều khiển phần cứng tại trạm kiểm soát: sử dụng hai nút bấm độc lập (GPIO17 lấy thẻ làn vào bên trái, GPIO15 quẹt thẻ cabin làn ra bên phải), điều khiển servo barie, màn hình LCD1602, còi hú, rơ-le kích hoạt đầu ra nước mô phỏng chữa cháy (GPIO16) và các cảm biến an toàn (MQ-2, nút khẩn cấp, cặp cảm biến $S_1/S_2$). ESP32 có quyền ưu tiên tự mở barie tại chỗ khi có cháy.
+        \item \textit{Web Mô hình bãi xe 3D (Digital Twin - Three.js)}: Xây dựng bằng TypeScript và Three.js, trực quan hóa không gian bãi đỗ xe, mô phỏng chuyển động ô tô, hoạt ảnh tài xế lấy thẻ/quẹt thẻ, xe đè vạch cảm biến ảo (phát sự kiện \texttt{VEHICLE\_CLEARED}) và kết nối trực tiếp với MQTT Broker qua WebSocket.
     \end{itemize}
     \item \textbf{Tầng 2: Mạng truyền thông thời gian thực}:
     \begin{itemize}
-        \item \textit{Máy chủ MQTT Broker (EMQX Public)}: Đóng vai trò là trục xương sống truyền thông điệp nhẹ thời gian thực định dạng JSON giữa tất cả các thành phần qua 3 kênh chính: \texttt{status} (trạng thái định kỳ), \texttt{events} (sự kiện quẹt thẻ, báo động) và \texttt{commands} (lệnh điều khiển barie). Tuyệt đối không truyền tệp ảnh nhị phân qua broker MQTT.
+        \item \textit{Máy chủ MQTT Broker (EMQX Public Broker)}: Trục xương sống truyền nhận thông điệp nhẹ định dạng JSON giữa tất cả các thành phần qua 4 kênh chính: \texttt{requests} (yêu cầu từ thiết bị), \texttt{commands} (lệnh điều khiển barie), \texttt{events} (sự kiện ACK, tính cước, đóng cổng) và \texttt{status} (nhịp tim telemetry 1,5s). Tuyệt đối không truyền tệp ảnh nhị phân qua broker MQTT.
     \end{itemize}
     \item \textbf{Tầng 3: Trung tâm xử lý IoT, Cloud Database \& Giao diện điều hành}:
     \begin{itemize}
-        \item \textit{Máy chủ IoT Node-RED}: Đóng vai trò là trung tâm tích hợp (Integration Hub) và xử lý nghiệp vụ backend: tiếp nhận dữ liệu từ MQTT, nhận biển số từ Camera AI, thực thi thuật toán đối chiếu thẻ--xe hai chiều, tính cước phí, cấp ô đỗ, gọi REST API sang Supabase và kích hoạt Telegram Bot API.
-        \item \textit{Web Điều hành bãi xe (FlowFuse Dashboard)}: Được sinh trực tiếp từ Node-RED Dashboard 2.0, là giao diện người dùng chuẩn mực dành cho bảo vệ: hiển thị Gauge chỗ trống, Chart khói gas MQ-2 thời gian thực, bảng phiên xe và các nút điều khiển mở cổng.
-        \item \textit{Module Camera AI (Python)}: Dịch vụ thị giác máy tính độc lập chạy YOLO phát hiện biển số và OCR đọc ký tự, gửi chuỗi kết quả lên MQTT/Node-RED.
-        \item \textit{Đám mây Supabase}: Cơ sở dữ liệu đám mây (PostgreSQL) lưu trữ bền vững lịch sử phiên đỗ, trạng thái ô và nhật ký sự cố qua HTTPS REST API.
-        \item \textit{Telegram Bot API}: Dịch vụ phát tin nhắn cảnh báo khẩn cấp từ Node-RED đến điện thoại bảo vệ.
+        \item \textit{Máy chủ IoT Node-RED}: Trung tâm tích hợp và xử lý nghiệp vụ: quản lý kho UID trong RAM, cấp thẻ, kiểm soát sức chứa khả dụng, tính cước phí, quản lý đối soát và hồ sơ phiên.
+        \item \textit{Web Điều hành bãi xe (FlowFuse Dashboard)}: Giao diện SCADA/HMI chuẩn mực cho bảo vệ: hiển thị Gauge chỗ trống, Chart khói gas MQ-2, nút xác nhận thu tiền/nhận lại thẻ gắn chặt mã lượt \texttt{turn\_id} và module đối soát an toàn hai nhánh.
+        \item \textit{Module Camera AI (Python), Đám mây Supabase \& Telegram Bot API}: \textbf{Thiết kế dự kiến của đề cương}, hiện được duy trì ở trạng thái sườn thư mục (scaffold) với hợp đồng bản tin chuẩn hóa để sẵn sàng tích hợp khi triển khai mở rộng.
     \end{itemize}
 \end{enumerate}
 
@@ -454,21 +480,21 @@ Mô hình hệ thống bãi đỗ xe thông minh được tổ chức thành 3 t
 \node[tierbadge] at (-2.0, -7.5) {TẦNG 3\\ĐIỀU PHỐI, CLOUD\\VÀ ĐIỀU HÀNH};
 
 % TẦNG 1: Thế giới mô phỏng vật lý
-\node[box, text width=6.2cm] (esp) at (3.2, 0.0) {\textbf{Mạch ESP32 (Wokwi)}\\Xử lý cảm biến \& cơ cấu chấp hành tại trạm\\Servo barie, LCD, còi hú, MQ-2, rơ-le phun nước};
-\node[box, text width=6.6cm] (web3d) at (11.4, 0.0) {\textbf{Web Mô hình bãi xe 3D (Digital Twin - Three.js)}\\Bản sao số mô phỏng mô hình vật lý thực tế\\Ô tô di chuyển, bẻ lái, dừng vạch STOP, đè vạch cảm biến};
+\node[box, text width=6.2cm] (esp) at (3.2, 0.0) {\textbf{Mạch ESP32 (Wokwi)}\\Hai nút RFID riêng (GPIO17 vào / GPIO15 ra)\\Servo barie, LCD, còi hú, MQ-2, nước (GPIO16)};
+\node[box, text width=6.6cm] (web3d) at (11.4, 0.0) {\textbf{Web Mô hình bãi xe 3D (Digital Twin - Three.js)}\\Bản sao số trực quan hóa thế giới vật lý\\Hoạt ảnh tài xế lấy/quẹt thẻ, động học, cảm biến ảo};
 
 % TẦNG 2: Mạng truyền thông
-\node[box, text width=14.8cm] (mqtt) at (7.3, -2.8) {\textbf{Máy chủ MQTT Broker (EMQX Public Broker)}\\Kênh trao đổi dữ liệu: \texttt{status} (trạng thái), \texttt{events} (sự kiện quẹt thẻ/cháy), \texttt{commands} (lệnh barie)};
+\node[box, text width=14.8cm] (mqtt) at (7.3, -2.8) {\textbf{Máy chủ MQTT Broker (EMQX Public Broker)}\\Kênh trao đổi dữ liệu: \texttt{requests} (yêu cầu), \texttt{commands} (lệnh), \texttt{events} (sự kiện ACK/cước), \texttt{status} (telemetry)};
 
 % TẦNG 3: Trung tâm xử lý, Cloud & Giao diện
 % Hàng trên tầng 3 (Y = -5.8)
-\node[box, text width=7.2cm] (nodered) at (3.8, -5.8) {\textbf{Máy chủ IoT Node-RED (Integration Hub)}\\Lắng nghe MQTT, tính cước phí, đối chiếu thẻ--xe,\\điều phối mở barie \& tích hợp Cloud Supabase / Telegram};
-\node[aibox, text width=6.0cm] (camera_ai) at (11.7, -5.8) {\textbf{Module Camera AI (Python)}\\YOLO \& OCR nhận dạng biển số\\Góc quan sát \texttt{CAM\_IN} \& \texttt{CAM\_OUT}}; 
+\node[box, text width=7.2cm] (nodered) at (3.8, -5.8) {\textbf{Máy chủ IoT Node-RED (Integration Hub)}\\Quản lý kho UID RAM, kiểm soát sức chứa, tính phí,\\điều phối mã lệnh, đối soát an toàn hai nhánh};
+\node[aibox, text width=6.0cm] (camera_ai) at (11.7, -5.8) {\textbf{Module Camera AI (Python)}\\YOLO \& OCR nhận dạng biển số\\\textit{(Thiết kế dự kiến -- Sườn thư mục)}}; 
 
 % Hàng dưới tầng 3 (Y = -9.2)
-\node[cloudbox, text width=4.0cm] (supabase) at (1.8, -9.2) {\textbf{Đám mây Supabase}\\(PostgreSQL Cloud)\\Lưu phiên xe, doanh thu,\\nhật ký sự cố \& cấu hình};
-\node[alertbox, text width=4.0cm] (telegram) at (6.8, -9.2) {\textbf{Telegram Bot API}\\Gửi tin cảnh báo báo cháy\\về điện thoại bảo vệ};
-\node[dashbox, text width=5.6cm] (dashboard) at (12.3, -9.2) {\textbf{Web Điều hành bãi xe}\\(FlowFuse Dashboard trên Node-RED)\\Đồng hồ chỗ trống (Gauge), đồ thị khói MQ-2,\\danh sách phiên \& nút mở barie khẩn cấp};
+\node[cloudbox, text width=4.0cm] (supabase) at (1.8, -9.2) {\textbf{Đám mây Supabase}\\(PostgreSQL Cloud)\\Lưu phiên, doanh thu, nhật ký\\\textit{(Thiết kế dự kiến)}};
+\node[alertbox, text width=4.0cm] (telegram) at (6.8, -9.2) {\textbf{Telegram Bot API}\\Gửi cảnh báo báo cháy\\về điện thoại bảo vệ\\\textit{(Thiết kế dự kiến)}};
+\node[dashbox, text width=5.6cm] (dashboard) at (12.3, -9.2) {\textbf{Web Điều hành bãi xe}\\(FlowFuse Dashboard trên Node-RED)\\Gauge chỗ trống, Chart khói MQ-2, nút cabin\\gắn \texttt{turn\_id} \& khối đối soát hai nhánh};
 
 % NỐI TẦNG 1 -> TẦNG 2
 \draw[both] (esp.south) -- node[arrlabel, midway, right=4pt] {Wi-Fi / MQTT} (esp.south |- mqtt.north);
@@ -488,33 +514,33 @@ Mô hình hệ thống bãi đỗ xe thông minh được tổ chức thành 3 t
 
 \end{tikzpicture}
 }
-\caption{Sơ đồ kiến trúc hệ thống IoT bãi đỗ xe thông minh phân tầng tích hợp Mô hình Digital Twin 3D, Node-RED, FlowFuse Dashboard, Camera AI, Supabase và Telegram}
+\caption{Sơ đồ kiến trúc hệ thống IoT bãi đỗ xe thông minh phân tầng tích hợp Bản sao số Digital Twin 3D, Mạch ESP32 Wokwi, Node-RED, FlowFuse Dashboard, cùng định vị các module thiết kế dự kiến (AI YOLO, Supabase, Telegram)}
 \label{fig:kientruc-tongthe}
 \end{figure}
 
-\noindent\textbf{Nguyên tắc luồng dữ liệu và phân tách trách nhiệm trong hệ thống}:
+\subsection{Ghi chú đối chiếu với Mục 2, Mục 6 và Phương án Hầm xe của đồng đội}
+
+Trong quá trình thực hiện đồ án, nhóm ghi nhận sự phân công và tiến độ phối hợp giữa các thành viên:
 \begin{itemize}[leftmargin=1.5em]
-    \item \textit{Phân định rõ ràng hai hệ thống Web}: Web Mô hình bãi xe 3D (TypeScript + Three.js) đóng vai trò bản sao số mô phỏng môi trường vật lý (Digital Twin) thay thế cho mô hình cơ khí; trong khi Web Điều hành bãi xe (FlowFuse Dashboard) đóng vai trò là bảng điều khiển SCADA/HMI chuẩn mực cho nhân viên bảo vệ và quản trị viên.
-    \item \textit{Xử lý nghiệp vụ tập trung tại Node-RED}: Node-RED là trung tâm điều phối logic (Middleware) duy nhất của hệ thống: nhận diện sự kiện quẹt thẻ từ ESP32, nhận kết quả biển số từ Camera AI Python, thực thi thuật toán kiểm soát chỗ trống và tính cước phí minh bạch.
-    \item \textit{Luồng truyền tải ảnh và nhận dạng biển số}: Module Camera AI Python xử lý trích xuất ký tự biển số độc lập, gửi chuỗi kết quả JSON kèm \texttt{request\_id} định danh lên hệ thống; Camera AI không nắm quyền tự ý ra lệnh mở cổng barie.
-    \item \textit{Lưu trữ đám mây và cảnh báo khẩn cấp}: Node-RED thực hiện ghi nhận dữ liệu phiên đỗ và doanh thu lên Đám mây Supabase qua HTTPS REST API, đồng thời gọi HTTPS POST đến Telegram Bot API để phát cảnh báo tức thời khi nhận sự cố cháy từ ESP32.
-    \item \textit{Ưu tiên an toàn tuyệt đối phần cứng}: Khi cảm biến MQ-2 hoặc nút nhấn khẩn cấp kích hoạt, Mạch ESP32 lập tức tự động nâng barie tại chỗ để thoát hiểm mà không phụ thuộc vào trạng thái mạng hay phản hồi của Node-RED/AI.
+    \item \textbf{Mục 2 và Mục 6 (Cơ sở vật lý và Phác thảo cấu trúc hầm xe)}: Do thành viên đồng đội phụ trách nghiên cứu và thiết kế bản vẽ hình học (TikZ). Bản đề xuất của đồng đội đang định hướng chuyển đổi sang mô hình tầng hầm kín (chiều cao thông thủy 3,6 m, cần barie gập đôi $L_1 = 1{,}6\text{ m}, L_2 = 5{,}2\text{ m}$, hệ thống đường ống chữa cháy treo trần hai nhánh WA/WB thay cho trụ phun xoay ngoài trời). Bản thảo này hiện đang được đồng đội tiếp tục hoàn thiện và chưa bàn giao bản chính thức cuối cùng.
+    \item \textbf{Đối chiếu với phần việc triển khai thực tế (Mục 3, 4, 5)}: Phần việc của tác giả tập trung vào kiến trúc phần mềm, firmware ESP32, luồng nghiệp vụ RFID và điều hành trung tâm Node-RED. Triển khai thực tế đã chốt luồng hai nút RFID vật lý độc lập (máy phát thẻ bên trái tích hợp đọc UID, đầu đọc sát cabin bên phải), chuẩn hóa mã lệnh điều khiển \texttt{gate\_command\_id}, mã lượt cabin \texttt{turn\_id}, mốc bắt đầu tính phí tại sự kiện giao thẻ và quy trình đối soát an toàn hai nhánh trên FlowFuse Dashboard.
+    \item \textbf{Kế hoạch hợp nhất}: Tác giả tôn trọng nguyên tắc bảo toàn tài liệu, không tự ý chỉnh sửa hoặc vẽ lại Mục 2 và Mục 6 của đồng đội. Khi đồng đội bàn giao bản cập nhật mới nhất, nhóm sẽ đối chiếu các thông số hình học (như tọa độ hai vị trí quét thẻ, hướng tiếp cận cổng và cao độ trần) để hợp nhất đồng bộ vào báo cáo chung của toàn nhóm.
 \end{itemize}
 
-\subsection{Tổ chức dữ liệu trên đám mây Supabase}
+\subsection{Tổ chức dữ liệu trên đám mây Supabase (Thiết kế dự kiến)}
 
-Để lưu trữ an toàn lịch sử lượt xe và doanh thu, nhóm lựa chọn phương án lưu trữ trên Đám mây Supabase (nền tảng PostgreSQL). Máy chủ IoT Node-RED kết nối với Đám mây Supabase qua giao thức HTTPS REST API (phương án kết nối và độ trễ sẽ được kiểm chứng thực tế trong giai đoạn triển khai). Các bảng phục vụ phiên gửi, trạng thái ô, cấu hình và theo dõi nhận dạng được đề xuất như Bảng~\ref{tab:dulieu-cloud}:
+Trong thiết kế dự kiến của đề cương môn học, để lưu trữ an toàn lịch sử lượt xe và doanh thu, nhóm lựa chọn phương án lưu trữ trên Đám mây Supabase (nền tảng PostgreSQL). Máy chủ IoT Node-RED kết nối với Đám mây Supabase qua giao thức HTTPS REST API. Cấu trúc các bảng đề xuất được chuẩn hóa tại Bảng~\ref{tab:dulieu-cloud}:
 
 \begin{table}[htbp]
 \centering
-\caption{Cấu trúc các bảng dữ liệu chính trên đám mây Supabase}
+\caption{Cấu trúc các bảng dữ liệu chính trên đám mây Supabase (Thiết kế dự kiến)}
 \label{tab:dulieu-cloud}
 \small
 \begin{tabularx}{\linewidth}{@{}L{3.2cm}L{3.5cm}Y@{}}
 \toprule
 \multicolumn{1}{c}{\textbf{Tên bảng}} & \multicolumn{1}{c}{\textbf{Khóa chính}} & \multicolumn{1}{c}{\textbf{Ý nghĩa lưu trữ}} \\
 \midrule
-\texttt{parking\_sessions} & \texttt{session\_id} & Lưu từng lượt xe ra vào: mã thẻ RFID, biển số lúc vào (\texttt{entry\_plate}), biển số lúc ra (\texttt{exit\_plate}), trạng thái đối chiếu (\texttt{match\_status}), ô đỗ, giờ vào/ra, tổng số phút, tiền phí và trạng thái thanh toán.\\
+\texttt{parking\_sessions} & \texttt{session\_id} & Lưu từng lượt xe ra vào: mã thẻ RFID, biển số lúc vào (\texttt{entry\_plate}), biển số lúc ra (\texttt{exit\_plate}), trạng thái đối chiếu, ô đỗ, giờ vào/ra, tổng số phút, tiền phí và trạng thái thanh toán.\\
 \addlinespace[3pt]
 \texttt{slot\_monitoring} & \texttt{slot\_id} (A1--B2) & Trạng thái trực tiếp của 4 ô đỗ: có xe hay đang trống, ô nào đang tạm khóa sửa chữa.\\
 \addlinespace[3pt]
@@ -522,14 +548,12 @@ Mô hình hệ thống bãi đỗ xe thông minh được tổ chức thành 3 t
 \addlinespace[3pt]
 \texttt{system\_configs} & \texttt{config\_key} & Cài đặt hệ thống: giá tiền mỗi giờ (25.000đ), thời gian miễn phí (10 phút) và ngưỡng báo khói gas.\\
 \addlinespace[3pt]
-\texttt{recognition\_checks} & \texttt{check\_id} & Lưu request\_id, mã lần thử, session\_id nếu có, mã thẻ, chiều vào/ra, thời điểm, kết quả nhận dạng và đối chiếu. Với can thiệp thủ công, ghi tài khoản, lý do và kết quả duyệt.\\
+\texttt{recognition\_checks} & \texttt{check\_id} & Lưu request\_id, mã lần thử, session\_id nếu có, mã thẻ, chiều vào/ra, thời điểm, kết quả nhận dạng và đối chiếu.\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\noindent\textbf{Chính sách lưu trữ dữ liệu hình ảnh}: Để tối ưu hóa hiệu năng và dung lượng lưu trữ trên đám mây Supabase, hệ thống lưu chuỗi biển số, kết quả đối chiếu vào bảng \texttt{parking\_sessions} và thông tin từng lần kiểm tra vào \texttt{recognition\_checks}, không lưu trực tiếp tệp ảnh nhị phân dung lượng lớn vào cơ sở dữ liệu quan hệ. Trong bản demo thử nghiệm, các tệp ảnh được lưu tạm trên bộ nhớ của dịch vụ AI; trường hợp triển khai lưu trữ bằng chứng giải quyết tranh chấp sau này, nhóm đề xuất giải pháp lưu tệp ảnh lên dịch vụ lưu trữ đám mây (như Supabase Storage) và chỉ lưu trữ đường dẫn liên kết (URL tham chiếu) trong cơ sở dữ liệu.
-
-\subsection{Cách bot Telegram gửi tin nhắn báo động}
+\subsection{Cách bot Telegram gửi tin nhắn báo động (Thiết kế dự kiến)}
 
 Khi cảm biến phát hiện nồng độ khói gas cao hoặc có người bấm nút khẩn cấp:
 \begin{enumerate}
@@ -554,7 +578,7 @@ if (msg.payload.event === 'EMERGENCY\_ALERT') \{\\
     \begin{center}
     \url{https://api.telegram.org/bot<TOKEN>/sendMessage}
     \end{center}
-    \item Telegram chuyển thông báo đến tài khoản bảo vệ/ban quản lý đã cấu hình; âm thanh và rung phụ thuộc thiết lập thông báo của thiết bị. Nội dung minh họa:
+    \item Telegram chuyển thông báo đến tài khoản bảo vệ/ban quản lý đã cấu hình. Nội dung minh họa:
     \begin{quote}
     \textbf{[CẢNH BÁO KHẨN CẤP] [HCMUS IoT] CẢNH BÁO BÃI ĐỖ XE: Phát hiện nguy cơ Báo cháy MQ-2! Barie đã tự động mở thoát hiểm.}
     \end{quote}

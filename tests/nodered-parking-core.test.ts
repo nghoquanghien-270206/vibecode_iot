@@ -1037,6 +1037,7 @@ assert.equal(nextReq[0].payload.slot_id, 'B1', 'Hệ thống cấp ô rảnh ti�
 const recoverCar2 = dispatchViaMqtt(runnerMqtt, 'operator_recover', {
   command: 'RECOVER_CARD',
   card_id: 'CARD_CAR_02',
+  gate_command_id: gateCmdIdB,
   client_request_id: 'op-recover-01',
   request_id: 'op-recover-01'
 });
@@ -1187,7 +1188,7 @@ console.log('Test 17.4: Nhân viên xác nhận tình trạng xe và thẻ...');
 // 17.4a: Nhân viên xác nhận xe thực tế đang đỗ trong ô -> Kích hoạt phiên đỗ xe
 const auditConfirmResult = runner17.dispatch({
   topic: 'operator_audit',
-  payload: { command: 'CONFIRM_AUDIT', card_id: 'CARD_VIP_01' }
+  payload: { command: 'CONFIRM_AUDIT', card_id: 'CARD_VIP_01', gate_command_id: cmdId17 }
 });
 assert.equal(auditConfirmResult[1].payload.event, 'AUDIT_CONFIRMED');
 assert.equal(auditConfirmResult[1].payload.card_id, 'CARD_VIP_01');
@@ -1196,5 +1197,333 @@ assert.equal(runner17.getContext().card_pool['CARD_VIP_01'], 'IN_USE');
 assert.ok(runner17.getContext().sessions['CARD_VIP_01'], 'Phiên đỗ xe của CARD_VIP_01 đã được kích hoạt');
 assert.equal(runner17.getContext().sessions['CARD_VIP_01'].slot_id, 'A1');
 assert.equal(runner17.getContext().audit_records['CARD_VIP_01'], undefined, 'Hồ sơ đối soát đã được giải phóng sau khi xác nhận');
+
+// -------------------------------------------------------------------------
+// TEST 18: NGHIỆM THU ĐẦY ĐỦ THAO TÁC ĐỐI SOÁT TRÊN FLOWFUSE (PROMPT 4)
+// Phân biệt thẻ chờ thu hồi vs hồ sơ đối soát
+// Nghiệm thu Lựa chọn 1: "Xe đang đỗ — xác nhận phiên" (giữ ô & UID)
+// Nghiệm thu Lựa chọn 2: "Xe không còn trong bãi, đã nhận lại thẻ — nhả ô và UID" (giải phóng cả hai)
+// Ràng buộc thao tác gắn đúng hồ sơ đang hiển thị
+// -------------------------------------------------------------------------
+console.log('\n--- BẮT ĐẦU TEST 18: NGHIỆM THU ĐỐI SOÁT FLOWFUSE (LỰA CHỌN 1 & 2) ---');
+const runner18 = createParkingCoreRunner();
+
+// Thiết lập bãi xe ban đầu: 4 ô rảnh, kho thẻ đủ 4 thẻ
+runner18.dispatch({
+  topic: 'hcmus/iot/smartparking/status',
+  payload: {
+    slots: { A1: 'FREE', A2: 'FREE', B1: 'FREE', B2: 'FREE' },
+    barrier_open: false,
+    emergency: false,
+    mq2_value: 120,
+    sprinkler_active: false
+  }
+});
+
+// 18.1. TẠO ĐỒNG THỜI 1 THẺ CHỜ THU HỒI (NEEDS_RECOVERY) VÀ 1 HỒ SƠ ĐỐI SOÁT (NEEDS_RECONCILIATION)
+console.log('Test 18.1: Phân biệt rạch ròi thẻ chờ thu hồi và hồ sơ đối soát...');
+// Xe 1: Cấp thẻ CARD_VIP_01 nhưng xe quay đầu không vào (passage_confirmed: false sau khi đã DISPENSED)
+const req18_1 = runner18.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', client_request_id: 'req-18-1', request_id: 'req-18-1', timestamp: now }
+});
+const cmdId18_1 = req18_1[0].payload.request_id;
+runner18.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'COMMAND_ACK', command: 'APPROVE_ENTRY', request_id: cmdId18_1, accepted: true }
+});
+// Xác nhận đã giao thẻ
+runner18.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { event: 'CARD_DISPENSED', command: 'CONFIRM_CARD_DISPENSED', card_id: 'CARD_VIP_01', gate_command_id: cmdId18_1, request_id: 'disp-ack-18-1', timestamp: now + 500 }
+});
+// Xe lùi lại không vào cổng
+const retreatResult = runner18.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'BARRIER_CLOSED', barrier_open: false, passage_confirmed: false, gate_command_id: cmdId18_1, direction: 'ENTRY' }
+});
+// CARD_VIP_01 chuyển sang NEEDS_RECOVERY (thẻ chờ thu hồi vật lý)
+assert.equal(runner18.getContext().card_pool['CARD_VIP_01'], 'NEEDS_RECOVERY');
+
+// Xe 2: Xe vào qua barie nhưng thiếu xác nhận giao thẻ -> Tạo hồ sơ đối soát
+const req18_2 = runner18.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', client_request_id: 'req-18-2', request_id: 'req-18-2', timestamp: now + 1000 }
+});
+const cmdId18_2 = req18_2[0].payload.request_id;
+assert.equal(req18_2[0].payload.card_id, 'CARD_CAR_02');
+assert.equal(req18_2[0].payload.slot_id, 'A1'); // Ô A1 rảnh do xe 1 quay đầu nhả ô
+
+runner18.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'COMMAND_ACK', command: 'APPROVE_ENTRY', request_id: cmdId18_2, accepted: true }
+});
+// Xe qua barie nhưng KHÔNG có CARD_DISPENSED
+const auditEvent18 = runner18.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'BARRIER_CLOSED', barrier_open: false, passage_confirmed: true, gate_command_id: cmdId18_2, direction: 'ENTRY' }
+});
+
+// KIỂM TRA PHÂN BIỆT RẠCH RÒI TRÊN BẢN TIN TRUYỀN VỀ DASHBOARD:
+const decisionPayload = auditEvent18[1].payload;
+assert.equal(decisionPayload.event, 'ENTRY_AUDIT_REQUIRED');
+// recovery_cards CHỈ chứa thẻ NEEDS_RECOVERY (CARD_VIP_01)
+assert.deepEqual(decisionPayload.recovery_cards, ['CARD_VIP_01'], 'recovery_cards chỉ chứa thẻ chờ thu hồi vật lý');
+// audit_list CHỈ chứa hồ sơ đối soát chưa rõ xe còn trong bãi
+assert.ok(decisionPayload.audit_list && decisionPayload.audit_list.length === 1, 'audit_list chứa đúng 1 hồ sơ đối soát');
+assert.equal(decisionPayload.audit_list[0].card_id, 'CARD_CAR_02');
+assert.equal(decisionPayload.audit_list[0].slot_id, 'A1');
+assert.equal(decisionPayload.audit_list[0].gate_command_id, cmdId18_2);
+
+// 18.2. THAO TÁC SAI HOẶC GẮN SAI HỒ SƠ -> BỊ TỪ CHỐI (KIỂM TRA CẢ UID VÀ GATE_COMMAND_ID)
+console.log('Test 18.2: Ràng buộc thao tác gắn đúng hồ sơ đang hiển thị (từ chối khi thiếu/lệch mã lệnh)...');
+// 18.2a: Bấm xác nhận đối soát với thẻ không có hồ sơ -> Từ chối
+const wrongAuditConfirm = runner18.dispatch({
+  topic: 'operator_audit',
+  payload: { command: 'CONFIRM_AUDIT', card_id: 'CARD_VIP_01', gate_command_id: 'cmd-dummy' }
+});
+assert.equal(wrongAuditConfirm[1].payload.event, 'REQUEST_REJECTED');
+assert.ok(wrongAuditConfirm[1].payload.reason.includes('Không tìm thấy hồ sơ đối soát'));
+assert.ok(runner18.getContext().audit_records['CARD_CAR_02'], 'Hồ sơ CARD_CAR_02 không bị ảnh hưởng');
+
+// 18.2b: Bấm xác nhận đối soát thiếu gate_command_id -> Backend từ chối
+const missingCmdConfirm = runner18.dispatch({
+  topic: 'operator_audit',
+  payload: { command: 'CONFIRM_AUDIT', card_id: 'CARD_CAR_02' }
+});
+assert.equal(missingCmdConfirm[1].payload.event, 'REQUEST_REJECTED');
+assert.ok(missingCmdConfirm[1].payload.reason.includes('thiếu hoặc lệch'));
+
+// 18.2c: Bấm xác nhận đối soát lệch gate_command_id -> Backend từ chối
+const wrongCmdConfirm = runner18.dispatch({
+  topic: 'operator_audit',
+  payload: { command: 'CONFIRM_AUDIT', card_id: 'CARD_CAR_02', gate_command_id: 'cmd-STALE-OLD-001' }
+});
+assert.equal(wrongCmdConfirm[1].payload.event, 'REQUEST_REJECTED');
+assert.ok(wrongCmdConfirm[1].payload.reason.includes('thiếu hoặc lệch'));
+assert.ok(runner18.getContext().audit_records['CARD_CAR_02'], 'Hồ sơ CARD_CAR_02 vẫn được bảo toàn');
+
+// 18.2d: Bấm nhả ô & UID thiếu hoặc lệch gate_command_id trên hồ sơ đối soát -> Backend từ chối
+const missingCmdRecover = runner18.dispatch({
+  topic: 'operator_recover',
+  payload: { command: 'RECOVER_CARD', card_id: 'CARD_CAR_02' }
+});
+assert.equal(missingCmdRecover[1].payload.event, 'REQUEST_REJECTED');
+assert.ok(missingCmdRecover[1].payload.reason.includes('thiếu hoặc lệch'));
+
+const wrongCmdRecover = runner18.dispatch({
+  topic: 'operator_recover',
+  payload: { command: 'RECOVER_CARD', card_id: 'CARD_CAR_02', gate_command_id: 'cmd-WRONG-OLD-002' }
+});
+assert.equal(wrongCmdRecover[1].payload.event, 'REQUEST_REJECTED');
+assert.ok(wrongCmdRecover[1].payload.reason.includes('thiếu hoặc lệch'));
+assert.ok(runner18.getContext().audit_records['CARD_CAR_02'], 'Hồ sơ CARD_CAR_02 vẫn được bảo toàn sau khi từ chối lệnh lệch mã');
+
+// 18.3. NGHIỆM THU LỰA CHỌN 1: "Xe đang đỗ — xác nhận phiên" (CONFIRM_AUDIT)
+console.log('Test 18.3: Nghiệm thu Lựa chọn 1: Xe đang đỗ — xác nhận phiên...');
+const confirmOpt1 = runner18.dispatch({
+  topic: 'operator_audit',
+  payload: {
+    command: 'CONFIRM_AUDIT',
+    card_id: decisionPayload.audit_list[0].card_id,
+    slot_id: decisionPayload.audit_list[0].slot_id,
+    gate_command_id: decisionPayload.audit_list[0].gate_command_id
+  }
+});
+assert.equal(confirmOpt1[1].payload.event, 'AUDIT_CONFIRMED');
+assert.equal(confirmOpt1[1].payload.card_id, 'CARD_CAR_02');
+assert.equal(confirmOpt1[1].payload.slot_id, 'A1');
+// Xác nhận phiên đỗ xe được kích hoạt, giữ ô A1 và UID CARD_CAR_02 ở trạng thái IN_USE
+assert.equal(runner18.getContext().card_pool['CARD_CAR_02'], 'IN_USE');
+assert.ok(runner18.getContext().sessions['CARD_CAR_02'], 'Phiên gửi đã được lưu trong sessions');
+assert.equal(runner18.getContext().sessions['CARD_CAR_02'].slot_id, 'A1');
+assert.equal(runner18.getContext().audit_records['CARD_CAR_02'], undefined, 'Hồ sơ đối soát đã được xóa');
+// Ô A1 đang có phiên nên tiếp tục không được cấp cho xe mới
+const checkA1 = runner18.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', client_request_id: 'req-check-a1', request_id: 'req-check-a1', timestamp: now + 2000 }
+});
+assert.notEqual(checkA1[0].payload.slot_id, 'A1', 'Ô A1 vẫn được giữ cho xe đang đỗ!');
+assert.equal(checkA1[0].payload.slot_id, 'A2', 'Cấp sang ô rảnh tiếp theo A2');
+
+// 18.4. NGHIỆM THU LỰA CHỌN 2: "Xe không còn trong bãi, đã nhận lại thẻ — nhả ô và UID" (RECOVER_CARD)
+console.log('Test 18.4: Nghiệm thu Lựa chọn 2: Xe không còn trong bãi — nhả ô và UID...');
+// Cấp xe tiếp theo (CARD_CAR_03 vào ô A2), xe qua barie nhưng thiếu xác nhận giao thẻ -> Tạo hồ sơ đối soát thứ hai
+const cmdId18_3 = checkA1[0].payload.request_id;
+runner18.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'COMMAND_ACK', command: 'APPROVE_ENTRY', request_id: cmdId18_3, accepted: true }
+});
+const auditEvent2 = runner18.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'BARRIER_CLOSED', barrier_open: false, passage_confirmed: true, gate_command_id: cmdId18_3, direction: 'ENTRY' }
+});
+assert.equal(auditEvent2[1].payload.event, 'ENTRY_AUDIT_REQUIRED');
+assert.ok(runner18.getContext().audit_records['CARD_CAR_03'], 'Đã tạo hồ sơ đối soát cho CARD_CAR_03');
+assert.equal(runner18.getContext().card_pool['CARD_CAR_03'], 'NEEDS_RECONCILIATION');
+
+// Thử bấm nhả ô & UID với mã lệnh cũ/lệch -> Bị từ chối
+const wrongRecover18_4 = runner18.dispatch({
+  topic: 'operator_recover',
+  payload: { command: 'RECOVER_CARD', card_id: 'CARD_CAR_03', gate_command_id: 'cmd-stale-999' }
+});
+assert.equal(wrongRecover18_4[1].payload.event, 'REQUEST_REJECTED');
+assert.ok(runner18.getContext().audit_records['CARD_CAR_03'], 'Hồ sơ CARD_CAR_03 không bị xóa nhầm');
+
+// Nhân viên chọn Lựa chọn 2 từ FlowFuse Dashboard với ĐÚNG gate_command_id của dòng đang hiển thị:
+const releaseOpt2 = runner18.dispatch({
+  topic: 'operator_recover',
+  payload: {
+    command: 'RECOVER_CARD',
+    card_id: 'CARD_CAR_03',
+    slot_id: 'A2',
+    gate_command_id: cmdId18_3
+  }
+});
+assert.equal(releaseOpt2[1].payload.event, 'CARD_RECOVERED');
+assert.equal(releaseOpt2[1].payload.card_id, 'CARD_CAR_03');
+assert.equal(releaseOpt2[1].payload.freed_slot, 'A2', 'Giải phóng ô đỗ A2');
+assert.equal(runner18.getContext().card_pool['CARD_CAR_03'], 'IDLE', 'CARD_CAR_03 đã về kho rảnh IDLE');
+assert.equal(runner18.getContext().audit_records['CARD_CAR_03'], undefined, 'Hồ sơ đối soát đã được xóa sạch');
+
+// Kiểm tra ô A2 và UID CARD_CAR_03 ngay lập tức sẵn sàng cấp lại cho xe mới!
+const checkFreeA2 = runner18.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', client_request_id: 'req-check-free', request_id: 'req-check-free', timestamp: now + 3000 }
+});
+assert.equal(checkFreeA2[0].payload.card_id, 'CARD_CAR_03', 'CARD_CAR_03 đã được tái cấp ngay lập tức!');
+assert.equal(checkFreeA2[0].payload.slot_id, 'A2', 'Ô A2 đã được tái cấp ngay lập tức!');
+// Xóa pending sau kiểm tra để giải phóng cổng
+runner18.getContext().pending = null;
+
+
+// -------------------------------------------------------------------------
+// 18.5. CÙNG UID ĐƯỢC CẤP LẠI RỒI THAO TÁC TỪ HỒ SƠ CŨ
+// Yêu cầu: Xác nhận phiên, ô và UID mới đều không đổi khi nhận thao tác từ hồ sơ cũ
+// -------------------------------------------------------------------------
+console.log('Test 18.5: Cùng UID được cấp lại rồi thao tác từ hồ sơ cũ -> Phiên, ô và UID mới không đổi...');
+const runner18_5 = createParkingCoreRunner();
+
+// Khởi tạo trạng thái bãi xe ban đầu: 4 ô rảnh, kho thẻ đủ 4 thẻ
+runner18_5.dispatch({
+  topic: 'hcmus/iot/smartparking/status',
+  payload: {
+    slots: { A1: 'FREE', A2: 'FREE', B1: 'FREE', B2: 'FREE' },
+    barrier_open: false,
+    emergency: false,
+    mq2_value: 120
+  }
+});
+
+// Bước a: Xe 1 vào nhận CARD_VIP_01 tại ô A1 với mã lệnh cũ cmdOld1
+const req18_5_1 = runner18_5.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', client_request_id: 'r18-5-1', request_id: 'r18-5-1' }
+});
+const cmdOld1 = req18_5_1[0].payload.gate_command_id;
+assert.equal(req18_5_1[0].payload.card_id, 'CARD_VIP_01');
+assert.equal(req18_5_1[0].payload.slot_id, 'A1');
+
+// ESP32 ACK
+runner18_5.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'COMMAND_ACK', command: 'APPROVE_ENTRY', request_id: cmdOld1, accepted: true }
+});
+
+// Xe 1 qua barie nhưng THIẾU CARD_DISPENSED -> Rơi vào hồ sơ đối soát (cmdOld1)
+const auditClose1 = runner18_5.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'BARRIER_CLOSED', barrier_open: false, passage_confirmed: true, gate_command_id: cmdOld1, direction: 'ENTRY' }
+});
+assert.equal(auditClose1[1].payload.event, 'ENTRY_AUDIT_REQUIRED');
+assert.equal(runner18_5.getContext().audit_records['CARD_VIP_01'].gate_command_id, cmdOld1);
+assert.equal(runner18_5.getContext().card_pool['CARD_VIP_01'], 'NEEDS_RECONCILIATION');
+
+// Nhân viên giải quyết hồ sơ 1: chọn Lựa chọn 2 ("Xe không còn trong bãi, đã nhận lại thẻ") với đúng cmdOld1
+const release1 = runner18_5.dispatch({
+  topic: 'operator_recover',
+  payload: { command: 'RECOVER_CARD', card_id: 'CARD_VIP_01', gate_command_id: cmdOld1 }
+});
+assert.equal(release1[1].payload.event, 'CARD_RECOVERED');
+assert.equal(runner18_5.getContext().card_pool['CARD_VIP_01'], 'IDLE', 'CARD_VIP_01 đã về lại kho rảnh IDLE');
+assert.equal(runner18_5.getContext().audit_records['CARD_VIP_01'], undefined, 'Hồ sơ 1 đã được dọn sạch');
+
+// Đảm bảo thời gian bước sang mili-giây tiếp theo để sinh mã lệnh mở mới cmdNew2
+const tWait = Date.now();
+while (Date.now() <= tWait);
+
+// Bước b: Xe 2 vào sau, ĐƯỢC CẤP LẠI CHÍNH THẺ CARD_VIP_01 với MÃ LỆNH MỚI cmdNew2 tại ô A1
+const req18_5_2 = runner18_5.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', client_request_id: 'r18-5-2', request_id: 'r18-5-2' }
+});
+const cmdNew2 = req18_5_2[0].payload.gate_command_id;
+assert.equal(req18_5_2[0].payload.card_id, 'CARD_VIP_01', 'Cùng thẻ CARD_VIP_01 được cấp lại cho xe 2!');
+assert.equal(req18_5_2[0].payload.slot_id, 'A1', 'Ô A1 được cấp lại cho xe 2!');
+assert.notEqual(cmdNew2, cmdOld1, 'Mã lệnh mới của xe 2 phải khác hoàn toàn mã lệnh cũ của xe 1!');
+
+// ESP32 ACK cho xe 2
+runner18_5.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'COMMAND_ACK', command: 'APPROVE_ENTRY', request_id: cmdNew2, accepted: true }
+});
+
+// Xe 2 nhận thẻ thành công (CARD_DISPENSED)
+const dispense2 = runner18_5.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { event: 'CARD_DISPENSED', command: 'CONFIRM_CARD_DISPENSED', card_id: 'CARD_VIP_01', gate_command_id: cmdNew2, request_id: 'disp-2' }
+});
+assert.equal(dispense2[1].payload.event, 'CARD_DISPENSE_CONFIRMED');
+
+// Xe 2 qua barie an toàn -> Phiên đỗ xe MỚI của Xe 2 chính thức hoạt động
+const close2 = runner18_5.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'BARRIER_CLOSED', barrier_open: false, passage_confirmed: true, gate_command_id: cmdNew2, direction: 'ENTRY' }
+});
+assert.equal(runner18_5.getContext().card_pool['CARD_VIP_01'], 'IN_USE');
+assert.ok(runner18_5.getContext().sessions['CARD_VIP_01'], 'Phiên mới của xe 2 đã được tạo');
+const session2EntryTime = runner18_5.getContext().sessions['CARD_VIP_01'].entry;
+assert.equal(runner18_5.getContext().sessions['CARD_VIP_01'].slot_id, 'A1');
+
+// Bước c: Trình duyệt cũ của nhân viên còn hiển thị dòng hồ sơ đối soát cũ (mang cmdOld1).
+// Nhân viên bấm Lựa chọn 1: "Xe đang đỗ — xác nhận phiên" với mã lệnh cũ cmdOld1
+console.log('Thử bấm xác nhận phiên đối soát từ hồ sơ cũ (cmdOld1) khi xe 2 đang đỗ...');
+const staleConfirmResult = runner18_5.dispatch({
+  topic: 'operator_audit',
+  payload: { command: 'CONFIRM_AUDIT', card_id: 'CARD_VIP_01', gate_command_id: cmdOld1 }
+});
+// Backend PHẢI từ chối ngay lập tức!
+assert.equal(staleConfirmResult[1].payload.event, 'REQUEST_REJECTED');
+assert.ok(staleConfirmResult[1].payload.reason.includes('Không tìm thấy hồ sơ đối soát'));
+
+// Nhân viên bấm Lựa chọn 2: "Xe không còn trong bãi, đã nhận lại thẻ" với mã lệnh cũ cmdOld1
+console.log('Thử bấm nhả ô & UID từ hồ sơ cũ (cmdOld1) khi xe 2 đang đỗ...');
+const staleRecoverResult = runner18_5.dispatch({
+  topic: 'operator_recover',
+  payload: { command: 'RECOVER_CARD', card_id: 'CARD_VIP_01', gate_command_id: cmdOld1 }
+});
+// Backend PHẢI từ chối ngay lập tức!
+assert.equal(staleRecoverResult[1].payload.event, 'REQUEST_REJECTED');
+
+// Bước d: XÁC NHẬN PHIÊN, Ô VÀ UID MỚI ĐỀU KHÔNG ĐỔI!
+console.log('Kiểm tra xác nhận: Phiên, ô đỗ và UID mới của xe 2 TUYỆT ĐỐI KHÔNG BỊ BIẾN ĐỔI...');
+// 1. Phiên mới của xe 2 vẫn nguyên vẹn
+assert.ok(runner18_5.getContext().sessions['CARD_VIP_01'], 'Phiên xe 2 vẫn tồn tại nguyên vẹn');
+assert.equal(runner18_5.getContext().sessions['CARD_VIP_01'].slot_id, 'A1', 'Ô đỗ của xe 2 vẫn là A1');
+assert.equal(runner18_5.getContext().sessions['CARD_VIP_01'].entry, session2EntryTime, 'Mốc giờ vào của xe 2 không bị thay đổi');
+
+// 2. Ô A1 vẫn đang bị giữ bởi phiên xe 2, không bị nhả về free
+const nextCarAttempt = runner18_5.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', client_request_id: 'next-car', request_id: 'next-car' }
+});
+assert.notEqual(nextCarAttempt[0].payload.slot_id, 'A1', 'Ô A1 TUYỆT ĐỐI KHÔNG BỊ GIẢI PHÓNG NHẦM CHO XE KHÁC!');
+assert.equal(nextCarAttempt[0].payload.slot_id, 'A2', 'Xe tiếp theo được cấp ô rảnh A2');
+assert.notEqual(nextCarAttempt[0].payload.card_id, 'CARD_VIP_01', 'CARD_VIP_01 vẫn đang IN_USE, không bị cấp trùng!');
+
+// 3. Trạng thái thẻ CARD_VIP_01 vẫn là IN_USE (không bị reset về IDLE)
+assert.equal(runner18_5.getContext().card_pool['CARD_VIP_01'], 'IN_USE', 'UID CARD_VIP_01 vẫn là IN_USE cho xe 2!');
+
+console.log('✅ TEST 18 ĐÃ PASS 100%: NGHIỆM THU HOÀN TOÀN CẢ HAI LỰA CHỌN ĐỐI SOÁT VÀ RÀNG BUỘC HỒ SƠ TRÊN FLOWFUSE!');
 
 console.log('\n✅ 100% CÁC CA KIỂM THỬ ĐẶC THÙ PROMPT 3 (KÈM TEST 17 CHUYÊN SÂU HAI NHÁNH) ĐÃ PASS TUYỆT ĐỐI TRÊN PARKING_CORE THẬT!');
