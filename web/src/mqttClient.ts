@@ -37,7 +37,7 @@ export function initMQTT() {
     pending.set(request_id, { command, timer });
 
     // Các lệnh yêu cầu nghiệp vụ đưa về topic requests, lệnh phần cứng gửi vào commands
-    const isRequest = command === 'SCAN_NFC' || command === 'DISPENSE_CARD' || command === 'VEHICLE_CLEARED' || command === 'CONFIRM_PAYMENT' || command === 'CANCEL_PAYMENT' || command === 'RECOVER_CARD';
+    const isRequest = command === 'SCAN_NFC' || command === 'DISPENSE_CARD' || command === 'VEHICLE_CLEARED' || command === 'CONFIRM_PAYMENT' || command === 'CANCEL_PAYMENT' || command === 'RECOVER_CARD' || command === 'CONFIRM_CARD_DISPENSED';
     const destination = isRequest ? 'hcmus/iot/smartparking/requests' : TOPIC_COMMANDS;
 
     client.publish(destination, JSON.stringify({ ...payload, request_id }), { qos: 0, retain: false }, err => {

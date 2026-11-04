@@ -615,6 +615,15 @@ export class ParkingController {
         if (move.slotTargetProgress >= 0.75 && !move.cardHeldByDriver) {
           move.cardHeldByDriver = true;
           state.dispenserState.cardSlide = 0;
+          if (state.mode === 'HARDWARE') {
+            sendHardwareCommand('CONFIRM_CARD_DISPENSED', {
+              event: 'CARD_DISPENSED',
+              direction: 'ENTRY',
+              request_id: move.gateCommandId || move.entity.cardId,
+              card_id: move.entity.cardId,
+              timestamp: Date.now()
+            });
+          }
         }
         if (move.interactionTimer <= 0) {
           state.dispenserState.status = 'IDLE';

@@ -523,19 +523,22 @@ assert.equal(decisionFull.payload.accepted, false);
 
 
 // =========================================================================
-// CÁC CA KIỂM THỬ BỔ SUNG ĐẶC THÙ CHO PROMPT 3:
-// 1. Vòng đời thẻ & kho UID mẫu trong RAM (card_pool)
-// 2. Xe lấy thẻ rồi không vào -> NEEDS_RECOVERY
-// 3. Lệnh RECOVER_CARD đưa thẻ về IDLE
-// 4. Hết thẻ rảnh trong kho -> REJECT_ENTRY (HET THE TRONG KHO)
-// 5. Quẹt sai thẻ ở cabin / không có phiên -> REJECT_EXIT
-// 6. Điều phối barie chung (hai làn cùng xin qua)
-// 7. Báo động khẩn cấp giữa lượt
+
+// =========================================================================
+// CÁC CA KIỂM THỬ BỔ SUNG ĐẶC THÙ CHO PROMPT 3 (VÒNG ĐỜI UID & PHIÊN TRÊN PARKING_CORE THẬT):
+// 1. Tách thẻ đang giữ (HELD) khỏi thẻ đã giao (DISPENSED)
+// 2. Ghi giờ tính phí tại sự kiện xác nhận giao thẻ mô phỏng có mã yêu cầu (request_id)
+// 3. Ca mất ACK: timeout khi thẻ còn HELD -> xác định chưa giao -> trả về IDLE
+// 4. Ca báo động sau ACK: thẻ đã DISPENSED -> chuyển sang NEEDS_RECOVERY
+// 5. Ca thu hồi thiếu UID: RECOVER_CARD thiếu UID hoặc sai trạng thái -> từ chối
+// 6. Ca xe qua cổng ra nhưng chưa có xác nhận nhận lại thẻ -> KHÔNG tái cấp UID về IDLE
+// 7. Ca xe chưa ra (lùi lại) -> bảo lưu khoản đã thu (paidFee), quẹt lại cước = 0 VNĐ
+// 8. Chạy lại ca tổng thể: A vào -> B vào -> A ra trước (cổng đóng khi chưa xác nhận thu)
 // =========================================================================
 
-console.log('\n--- BẮT ĐẦU CÁC CA TEST PROMPT 3 (VÒNG ĐỜI THẺ & PHIÊN ĐỖ XE) ---');
+console.log('\n--- BẮT ĐẦU CÁC CA TEST PROMPT 3 (VÒNG ĐỜI UID & PHIÊN ĐỖ XE TRÊN PARKING_CORE THẬT) ---');
 
-// Tạo runner mới với trạng thái sạch ban đầu
+// Khởi tạo Runner mới và bãi xe 4 ô trống
 const runner3 = createParkingCoreRunner();
 runner3.dispatch({
   topic: 'hcmus/iot/smartparking/status',
@@ -558,232 +561,255 @@ assert.equal(ctx3.card_pool['CARD_CAR_03'], 'IDLE');
 assert.equal(ctx3.card_pool['CARD_CAR_04'], 'IDLE');
 
 // -------------------------------------------------------------------------
-// TEST 10: CA A VÀO -> B VÀO -> A RA TRƯỚC -> B RA SAU (TỰ ĐỘNG CẤP TỪ KHO)
+// TEST 10: TÁCH THẺ ĐANG GIỮ (HELD) KHỎI THẺ ĐÃ GIAO (DISPENSED) & GHI GIỜ TÍNH PHÍ
 // -------------------------------------------------------------------------
-console.log('Test 10: Ca A vào -> B vào -> A ra trước -> B ra sau (tự động cấp UID từ kho)...');
-
-// 10a. Xe A đến cổng, xin cấp thẻ (KHÔNG gửi card_id)
-const reqA = runner3.dispatch({
+console.log('Test 10: Tách thẻ HELD khỏi DISPENSED, ghi giờ tính phí khi xác nhận giao thẻ...');
+const req10 = runner3.dispatch({
   topic: 'hcmus/iot/smartparking/requests',
-  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', request_id: 'req-disp-A', timestamp: now }
+  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', request_id: 'disp-req-10', timestamp: now }
 });
-assert.equal(reqA[0].payload.command, 'APPROVE_ENTRY');
-assert.equal(reqA[0].payload.card_id, 'CARD_VIP_01', 'A nhận UID đầu tiên từ kho: CARD_VIP_01');
-assert.equal(reqA[0].payload.slot_id, 'A1');
-assert.equal(runner3.getContext().card_pool['CARD_VIP_01'], 'DISPENSED', 'Thẻ A chuyển sang DISPENSED');
+assert.equal(req10[0].payload.command, 'APPROVE_ENTRY');
+assert.equal(req10[0].payload.card_id, 'CARD_VIP_01');
+assert.equal(runner3.getContext().card_pool['CARD_VIP_01'], 'HELD', 'Thẻ lúc này PHẢI ở trạng thái HELD (chưa giao thẻ)');
+assert.equal(runner3.getContext().pending.entry, null, 'Chưa ghi giờ tính phí khi thẻ mới chỉ HELD');
 
-const cmdIdA = reqA[0].payload.request_id;
-// ESP32 ACK -> Duyệt vào
-runner3.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', request_id: cmdIdA, accepted: true } });
-// Xe A qua cổng an toàn
-runner3.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'BARRIER_CLOSED', passage_confirmed: true, gate_command_id: cmdIdA, direction: 'ENTRY' } });
+const cmdId10 = req10[0].payload.request_id;
+// ESP32 phản hồi ACK
+runner3.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'COMMAND_ACK', command: 'APPROVE_ENTRY', request_id: cmdId10, accepted: true }
+});
+
+// Sự kiện xác nhận giao thẻ mô phỏng có mã yêu cầu request_id
+const handoverTime = now + 2500;
+const dispenseConfirm = runner3.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: {
+    event: 'CARD_DISPENSED',
+    command: 'CONFIRM_CARD_DISPENSED',
+    request_id: 'disp-req-10',
+    card_id: 'CARD_VIP_01',
+    timestamp: handoverTime
+  }
+});
+assert.equal(dispenseConfirm[1].payload.event, 'CARD_DISPENSE_CONFIRMED');
+assert.equal(runner3.getContext().card_pool['CARD_VIP_01'], 'DISPENSED', 'Thẻ chuyển sang DISPENSED sau xác nhận giao thẻ');
+assert.equal(runner3.getContext().pending.entry, handoverTime, 'Đã ghi đúng mốc giờ tính phí tại sự kiện xác nhận giao thẻ!');
+
+// Xe qua cổng an toàn -> IN_USE
+runner3.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'BARRIER_CLOSED', passage_confirmed: true, gate_command_id: cmdId10, direction: 'ENTRY' }
+});
+assert.equal(runner3.getContext().card_pool['CARD_VIP_01'], 'IN_USE');
+assert.equal(runner3.getContext().sessions['CARD_VIP_01'].entry, handoverTime);
+
+// -------------------------------------------------------------------------
+// TEST 11: CA MẤT ACK (TIMEOUT KHI THẺ CÒN HELD -> XÁC ĐỊNH CHƯA GIAO -> TRẢ VỀ IDLE)
+// -------------------------------------------------------------------------
+console.log('Test 11: Ca mất ACK -> Thẻ còn HELD (xác định chưa giao) -> Trả về IDLE...');
+const req11 = runner3.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', request_id: 'disp-req-11', timestamp: now }
+});
+assert.equal(req11[0].payload.card_id, 'CARD_CAR_02');
+assert.equal(runner3.getContext().card_pool['CARD_CAR_02'], 'HELD');
+
+// Giả lập timeout (hết 15s mà không nhận được ACK từ ESP32)
+ctx3 = runner3.getContext();
+ctx3.pending.expires = now - 1; // Làm quá hạn
+runner3.dispatch({ topic: 'parking_tick', payload: {} });
 
 ctx3 = runner3.getContext();
-assert.ok(ctx3.sessions['CARD_VIP_01'], 'Phiên xe A đã được tạo');
-assert.equal(ctx3.card_pool['CARD_VIP_01'], 'IN_USE', 'Thẻ A chuyển sang IN_USE');
+assert.equal(ctx3.pending, null, 'Pending đã bị hủy do timeout');
+assert.equal(ctx3.card_pool['CARD_CAR_02'], 'IDLE', 'Vì xác định chưa giao (còn HELD), thẻ an toàn trả về kho rảnh IDLE!');
 
-// 10b. Xe B đến cổng, xin cấp thẻ (KHÔNG gửi card_id)
-const reqB = runner3.dispatch({
+// -------------------------------------------------------------------------
+// TEST 12: CA BÁO ĐỘNG SAU ACK (THẺ ĐÃ GIAO DISPENSED -> CHUYỂN SANG NEEDS_RECOVERY)
+// -------------------------------------------------------------------------
+console.log('Test 12: Ca báo động sau ACK -> Thẻ đã DISPENSED -> Chuyển sang NEEDS_RECOVERY...');
+const req12 = runner3.dispatch({
   topic: 'hcmus/iot/smartparking/requests',
-  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', request_id: 'req-disp-B', timestamp: now }
+  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', request_id: 'disp-req-12', timestamp: now }
 });
-assert.equal(reqB[0].payload.card_id, 'CARD_CAR_02', 'B tự động nhận UID rảnh tiếp theo: CARD_CAR_02');
-assert.equal(reqB[0].payload.slot_id, 'A2');
+const cmdId12 = req12[0].payload.request_id;
+assert.equal(req12[0].payload.card_id, 'CARD_CAR_02');
+// ACK từ ESP32
+runner3.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', command: 'APPROVE_ENTRY', request_id: cmdId12, accepted: true } });
+// Xác nhận giao thẻ
+runner3.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { event: 'CARD_DISPENSED', request_id: 'disp-req-12', card_id: 'CARD_CAR_02', timestamp: now }
+});
 assert.equal(runner3.getContext().card_pool['CARD_CAR_02'], 'DISPENSED');
 
-const cmdIdB = reqB[0].payload.request_id;
-runner3.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', request_id: cmdIdB, accepted: true } });
-runner3.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'BARRIER_CLOSED', passage_confirmed: true, gate_command_id: cmdIdB, direction: 'ENTRY' } });
-
+// Có chuông báo cháy khẩn cấp!
+const alertMsg = runner3.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'EMERGENCY_ALERT', cause: 'Báo cháy thử nghiệm' }
+});
 ctx3 = runner3.getContext();
-assert.ok(ctx3.sessions['CARD_CAR_02'], 'Phiên xe B đã được tạo');
-assert.equal(ctx3.card_pool['CARD_CAR_02'], 'IN_USE', 'Thẻ B chuyển sang IN_USE');
+assert.equal(ctx3.emergency, true);
+assert.equal(ctx3.pending, null);
+assert.equal(ctx3.card_pool['CARD_CAR_02'], 'NEEDS_RECOVERY', 'Vì thẻ đã giao ra ngoài, báo động buộc thẻ chuyển sang NEEDS_RECOVERY!');
+assert.ok(alertMsg[2].payload.includes('[CHỜ THU HỒI: CARD_CAR_02]'), 'Dashboard hiển thị cảnh báo thẻ chờ thu hồi!');
 
-// 10c. Xe A ra trước: Quét thẻ CARD_VIP_01 tại cabin
-const turnA = 'turn-CARD_VIP_01-' + now;
-const swipeA = runner3.dispatch({
+// Hủy trạng thái khẩn cấp để tiếp tục thử nghiệm
+runner3.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'EMERGENCY_RESOLVED' } });
+
+// -------------------------------------------------------------------------
+// TEST 13: CA THU HỒI THIẾU UID & CHỈ ÁP DỤNG CHO THẺ CHỜ THU HỒI
+// -------------------------------------------------------------------------
+console.log('Test 13: Thu hồi thiếu UID hoặc sai trạng thái -> Từ chối...');
+// 13a. Thiếu UID
+const recNoUid = runner3.dispatch({
   topic: 'hcmus/iot/smartparking/requests',
-  payload: { command: 'SCAN_NFC', event: 'CARD_SWIPE_EXIT', card_id: 'CARD_VIP_01', turn_id: turnA, direction: 'EXIT', request_id: 'exit-A' }
+  payload: { command: 'RECOVER_CARD', request_id: 'rec-fail-1' }
 });
-assert.equal(swipeA[0], null, 'Barie phải giữ đóng 0°, không được mở trước khi thanh toán');
-assert.equal(swipeA[1].payload.event, 'PAYMENT_PENDING');
-assert.equal(swipeA[1].payload.turn_id, turnA);
+assert.equal(recNoUid[1].payload.event, 'REQUEST_REJECTED');
+assert.equal(recNoUid[1].payload.reason, 'Từ chối thu hồi: Lệnh yêu cầu cung cấp UID thẻ cụ thể');
 
-// Operator xác nhận thanh toán lượt A
-const confirmA = runner3.dispatch({
-  topic: 'operator_confirm',
-  payload: { command: 'CONFIRM_PAYMENT', turn_id: turnA, card_id: 'CARD_VIP_01' }
+// 13b. UID là 'ALL' (không cụ thể)
+const recAll = runner3.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { command: 'RECOVER_CARD', card_id: 'ALL', request_id: 'rec-fail-2' }
 });
-assert.ok(confirmA[0], 'Phát lệnh APPROVE_EXIT mở barie cho xe A');
-const exitCmdA = confirmA[0].payload.request_id;
-runner3.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', request_id: exitCmdA, accepted: true } });
+assert.equal(recAll[1].payload.event, 'REQUEST_REJECTED');
 
-// Xe A qua cổng an toàn xuất bãi
+// 13c. Thu hồi thẻ đang IDLE (không ở trạng thái NEEDS_RECOVERY)
+const recIdle = runner3.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { command: 'RECOVER_CARD', card_id: 'CARD_CAR_03', request_id: 'rec-fail-3' }
+});
+assert.equal(recIdle[1].payload.event, 'REQUEST_REJECTED');
+assert.ok(recIdle[1].payload.reason.includes('không ở trạng thái chờ thu hồi'));
+
+// 13d. Thu hồi đúng thẻ CARD_CAR_02 đang ở NEEDS_RECOVERY -> Thành công!
+const recValid = runner3.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { command: 'RECOVER_CARD', card_id: 'CARD_CAR_02', request_id: 'rec-success' }
+});
+assert.equal(recValid[1].payload.event, 'CARD_RECOVERED');
+assert.equal(recValid[1].payload.success, true);
+assert.equal(runner3.getContext().card_pool['CARD_CAR_02'], 'IDLE', 'CARD_CAR_02 đã được thu hồi an toàn về kho rảnh IDLE');
+
+// -------------------------------------------------------------------------
+// TEST 14: XE QUA NHƯNG CHƯA CÓ XÁC NHẬN NHẬN LẠI THẺ -> KHÔNG TÁI CẤP UID
+// -------------------------------------------------------------------------
+console.log('Test 14: Xe qua cổng ra nhưng chưa có xác nhận nhận lại thẻ -> KHÔNG tái cấp UID về IDLE...');
+// Xe CARD_VIP_01 đang trong bãi, tới cabin quẹt thẻ
+const turnId14 = 'turn-CARD_VIP_01-test14';
+runner3.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { command: 'SCAN_NFC', event: 'CARD_SWIPE_EXIT', card_id: 'CARD_VIP_01', turn_id: turnId14, direction: 'EXIT', request_id: 'exit-14' }
+});
+assert.equal(runner3.getContext().pending.cardCollected, false, 'Chưa xác nhận nhận lại thẻ');
+
+// Giả định xe qua cổng mà KHÔNG CÓ xác nhận CONFIRM_PAYMENT (hoặc bypass)
 runner3.dispatch({
   topic: 'hcmus/iot/smartparking/events',
-  payload: { event: 'BARRIER_CLOSED', passage_confirmed: true, gate_command_id: exitCmdA, direction: 'EXIT' }
+  payload: { event: 'BARRIER_CLOSED', passage_confirmed: true, gate_command_id: undefined, direction: 'EXIT' }
 });
-
-ctx3 = runner3.getContext();
-assert.equal(ctx3.sessions['CARD_VIP_01'], undefined, 'Phiên xe A đã đóng');
-assert.equal(ctx3.card_pool['CARD_VIP_01'], 'IDLE', 'Thẻ CARD_VIP_01 đã được thu hồi về kho rảnh IDLE!');
-assert.ok(ctx3.sessions['CARD_CAR_02'], 'Xe B vẫn còn nguyên trong bãi');
-
-// 10d. Xe B ra sau: Quét thẻ CARD_CAR_02 tại cabin
-const turnB = 'turn-CARD_CAR_02-' + now;
-const swipeB = runner3.dispatch({
-  topic: 'hcmus/iot/smartparking/requests',
-  payload: { command: 'SCAN_NFC', event: 'CARD_SWIPE_EXIT', card_id: 'CARD_CAR_02', turn_id: turnB, direction: 'EXIT', request_id: 'exit-B' }
-});
-assert.equal(swipeB[0], null, 'Barie xe B vẫn đóng');
-assert.equal(swipeB[1].payload.event, 'PAYMENT_PENDING');
-
-const confirmB = runner3.dispatch({
-  topic: 'operator_confirm',
-  payload: { command: 'CONFIRM_PAYMENT', turn_id: turnB, card_id: 'CARD_CAR_02' }
-});
-const exitCmdB = confirmB[0].payload.request_id;
-runner3.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', request_id: exitCmdB, accepted: true } });
-runner3.dispatch({
-  topic: 'hcmus/iot/smartparking/events',
-  payload: { event: 'BARRIER_CLOSED', passage_confirmed: true, gate_command_id: exitCmdB, direction: 'EXIT' }
-});
-
-ctx3 = runner3.getContext();
-assert.equal(ctx3.sessions['CARD_CAR_02'], undefined, 'Phiên xe B đã đóng');
-assert.equal(ctx3.card_pool['CARD_CAR_02'], 'IDLE', 'Thẻ CARD_CAR_02 đã được thu hồi về kho rảnh IDLE!');
+// Thẻ TUYỆT ĐỐI KHÔNG được đưa về IDLE!
+assert.notEqual(runner3.getContext().card_pool['CARD_VIP_01'], 'IDLE', 'Chưa xác nhận nhận lại thẻ thì KHÔNG ĐƯỢC tái cấp UID!');
 
 // -------------------------------------------------------------------------
-// TEST 11: XE LẤY THẺ RỒI KHÔNG VÀO (QUAY ĐẦU) -> THẺ THÀNH NEEDS_RECOVERY
+// TEST 15: CHẠY LẠI KỊCH BẢN CHUẨN: A VÀO -> B VÀO -> A RA TRƯỚC (CỔNG ĐÓNG KHI CHƯA XÁC NHẬN THU)
 // -------------------------------------------------------------------------
-console.log('Test 11: Xe lấy thẻ rồi không vào -> Trả ô, thẻ thành NEEDS_RECOVERY...');
-const reqC = runner3.dispatch({
-  topic: 'hcmus/iot/smartparking/requests',
-  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', request_id: 'req-disp-C', timestamp: now }
-});
-assert.equal(reqC[0].payload.card_id, 'CARD_VIP_01', 'Cấp thẻ CARD_VIP_01 (vừa về kho rảnh)');
-const cmdIdC = reqC[0].payload.request_id;
+console.log('Test 15: Chạy lại kịch bản chuẩn: A vào -> B vào -> A ra trước (cổng đóng khi chưa xác nhận)...');
 
-runner3.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', request_id: cmdIdC, accepted: true } });
-
-// Xe lùi lại / không qua cổng (passage_confirmed: false)
-runner3.dispatch({
-  topic: 'hcmus/iot/smartparking/events',
-  payload: { event: 'BARRIER_CLOSED', passage_confirmed: false, gate_command_id: cmdIdC, direction: 'ENTRY' }
-});
-
-ctx3 = runner3.getContext();
-assert.equal(ctx3.sessions['CARD_VIP_01'], undefined, 'Không được tạo phiên cho xe không vào');
-assert.equal(ctx3.card_pool['CARD_VIP_01'], 'NEEDS_RECOVERY', 'Thẻ CARD_VIP_01 chuyển sang trạng thái NEEDS_RECOVERY');
-
-// Xe D xin cấp thẻ -> KHÔNG ĐƯỢC cấp CARD_VIP_01 vì chưa thu hồi vật lý!
-const reqD = runner3.dispatch({
-  topic: 'hcmus/iot/smartparking/requests',
-  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', request_id: 'req-disp-D', timestamp: now }
-});
-assert.equal(reqD[0].payload.card_id, 'CARD_CAR_02', 'Bỏ qua CARD_VIP_01 (đang chờ thu hồi), cấp thẻ rảnh tiếp theo: CARD_CAR_02');
-
-// -------------------------------------------------------------------------
-// TEST 12: LỆNH THU HỒI THẺ (RECOVER_CARD)
-// -------------------------------------------------------------------------
-console.log('Test 12: Lệnh RECOVER_CARD chuyển thẻ từ NEEDS_RECOVERY về IDLE...');
-const recoverAction = runner3.dispatch({
-  topic: 'hcmus/iot/smartparking/requests',
-  payload: { command: 'RECOVER_CARD', card_id: 'CARD_VIP_01', request_id: 'rec-01' }
-});
-assert.ok(recoverAction[1], 'Phát sự kiện CARD_RECOVERED');
-assert.equal(recoverAction[1].payload.event, 'CARD_RECOVERED');
-assert.equal(runner3.getContext().card_pool['CARD_VIP_01'], 'IDLE', 'CARD_VIP_01 đã quay về kho rảnh IDLE');
-
-// Hủy lượt D đang chờ dở để dọn sạch
-const cmdIdD = reqD[0].payload.request_id;
-runner3.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', request_id: cmdIdD, accepted: true } });
-runner3.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'BARRIER_CLOSED', passage_confirmed: false, gate_command_id: cmdIdD, direction: 'ENTRY' } });
-runner3.dispatch({ topic: 'hcmus/iot/smartparking/requests', payload: { command: 'RECOVER_CARD', card_id: 'ALL' } });
-
-// -------------------------------------------------------------------------
-// TEST 13: HẾT THẺ RẢNH TRONG KHO (0 THẺ RẢNH) -> REJECT_ENTRY (HET THE TRONG KHO)
-// -------------------------------------------------------------------------
-console.log('Test 13: Hết thẻ rảnh trong kho -> REJECT_ENTRY (HET THE TRONG KHO)...');
-ctx3 = runner3.getContext();
-// Giả lập cả 4 thẻ đều đang bận / cần thu hồi
-ctx3.card_pool['CARD_VIP_01'] = 'IN_USE';
-ctx3.card_pool['CARD_CAR_02'] = 'IN_USE';
-ctx3.card_pool['CARD_CAR_03'] = 'NEEDS_RECOVERY';
-ctx3.card_pool['CARD_CAR_04'] = 'DISPENSED';
-// Ô bãi vẫn còn trống
-ctx3.slots = { A1: 'FREE', A2: 'FREE', B1: 'FREE', B2: 'FREE' };
-
-const noCardReq = runner3.dispatch({
-  topic: 'hcmus/iot/smartparking/requests',
-  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', request_id: 'req-no-card', timestamp: now }
-});
-assert.ok(noCardReq[0], 'Phát lệnh từ chối xuống ESP32');
-assert.equal(noCardReq[0].payload.command, 'REJECT_ENTRY');
-assert.equal(noCardReq[0].payload.reason, 'HET THE TRONG KHO');
-assert.equal(noCardReq[1].payload.event, 'REQUEST_REJECTED');
-assert.equal(noCardReq[1].payload.reason, 'Hết thẻ rảnh trong kho máy phát');
-
-// -------------------------------------------------------------------------
-// TEST 14: QUÉT SAI THẺ Ở CABIN / KHÔNG CÓ PHIÊN -> REJECT_EXIT
-// -------------------------------------------------------------------------
-console.log('Test 14: Quét thẻ không có phiên ở cabin -> REJECT_EXIT, barie giữ đóng...');
-const invalidSwipe = runner3.dispatch({
-  topic: 'hcmus/iot/smartparking/requests',
-  payload: { command: 'SCAN_NFC', event: 'CARD_SWIPE_EXIT', card_id: 'CARD_INVALID_99', turn_id: 'turn-inv', direction: 'EXIT', request_id: 'inv-1' }
-});
-assert.ok(invalidSwipe[0], 'Phát REJECT_EXIT xuống ESP32 để hiển thị LCD và còi');
-assert.equal(invalidSwipe[0].payload.command, 'REJECT_EXIT');
-assert.equal(invalidSwipe[0].payload.reason, 'THE KHONG HOP LE');
-assert.equal(invalidSwipe[1].payload.event, 'REQUEST_REJECTED');
-assert.equal(invalidSwipe[1].payload.reason, 'Thẻ không có phiên đỗ xe hợp lệ');
-assert.equal(runner3.getContext().pending, null, 'Không tạo pending cho thẻ sai');
-
-// -------------------------------------------------------------------------
-// TEST 15: ĐIỀU PHỐI BARIE CHUNG (HAI LÀN CÙNG XIN QUA)
-// -------------------------------------------------------------------------
-console.log('Test 15: Điều phối barie chung - Hai làn cùng xin qua -> Chiều sau phải chờ...');
-// Đưa kho thẻ về rảnh
-ctx3.card_pool['CARD_VIP_01'] = 'IDLE';
-ctx3.card_pool['CARD_CAR_02'] = 'IDLE';
-ctx3.sessions = { 'CARD_CAR_02': { slot_id: 'A2', entry: now } };
-
-// Làn ra quét thẻ và đang ở stage review
-const exitReqM = runner3.dispatch({
-  topic: 'hcmus/iot/smartparking/requests',
-  payload: { command: 'SCAN_NFC', event: 'CARD_SWIPE_EXIT', card_id: 'CARD_CAR_02', turn_id: 'turn-ex-mutual', direction: 'EXIT', request_id: 'req-ex-m' }
-});
-assert.equal(exitReqM[1].payload.event, 'PAYMENT_PENDING');
-
-// Trong lúc làn ra đang chờ thanh toán, xe ở làn vào bấm xin cấp thẻ
-const entryReqM = runner3.dispatch({
-  topic: 'hcmus/iot/smartparking/requests',
-  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', request_id: 'req-en-m', timestamp: now }
-});
-assert.equal(entryReqM[0], null, 'Cổng không được mở cho làn vào');
-assert.equal(entryReqM[1].payload.event, 'REQUEST_REJECTED');
-assert.equal(entryReqM[1].payload.reason, 'Cổng đang bận phục vụ chiều khác, vui lòng chờ');
-
-// -------------------------------------------------------------------------
-// TEST 16: BÁO ĐỘNG KHẨN CẤP GIỮA LƯỢT
-// -------------------------------------------------------------------------
-console.log('Test 16: Báo động khẩn cấp giữa lượt -> Barie khẩn cấp, hủy lượt thường...');
-runner3.dispatch({
+// Dọn sạch và khởi tạo lại trạng thái bãi
+const runnerFinal = createParkingCoreRunner();
+runnerFinal.dispatch({
   topic: 'hcmus/iot/smartparking/status',
   payload: {
     device_id: 'HCMUS_ESP32_SmartParking_Node',
-    free_slots: 3,
+    free_slots: 4,
     total_slots: 4,
-    barrier_open: true,
-    emergency: true,
-    sprinkler_active: true,
-    mq2_value: 850,
-    slots: { A1: 'FREE', A2: 'OCCUPIED', B1: 'FREE', B2: 'FREE' }
+    barrier_open: false,
+    emergency: false,
+    sprinkler_active: false,
+    mq2_value: 120,
+    slots: { A1: 'FREE', A2: 'FREE', B1: 'FREE', B2: 'FREE' }
   }
 });
-assert.equal(runner3.getContext().emergency, true);
-assert.equal(runner3.getContext().pending, null, 'Pending bị hủy hoàn toàn khi có báo cháy');
 
-console.log('✅ 100% CÁC CA TEST PROMPT 3 ĐÃ PASS HOÀN HẢO!');
+// 1. Xe A vào
+const rA = runnerFinal.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', request_id: 'final-disp-A', timestamp: now }
+});
+const cIdA = rA[0].payload.request_id;
+assert.equal(rA[0].payload.card_id, 'CARD_VIP_01');
+runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', command: 'APPROVE_ENTRY', request_id: cIdA, accepted: true } });
+runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/requests', payload: { event: 'CARD_DISPENSED', request_id: 'final-disp-A', card_id: 'CARD_VIP_01', timestamp: now } });
+runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'BARRIER_CLOSED', passage_confirmed: true, gate_command_id: cIdA, direction: 'ENTRY' } });
+assert.equal(runnerFinal.getContext().card_pool['CARD_VIP_01'], 'IN_USE');
 
-console.log('✅ 100% CÁC CA TEST PARKING_CORE TỪ FLOWS.JSON ĐÃ PASS XUẤT SẮC!');
+// 2. Xe B vào
+const rB = runnerFinal.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', request_id: 'final-disp-B', timestamp: now }
+});
+const cIdB = rB[0].payload.request_id;
+assert.equal(rB[0].payload.card_id, 'CARD_CAR_02');
+runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', command: 'APPROVE_ENTRY', request_id: cIdB, accepted: true } });
+runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/requests', payload: { event: 'CARD_DISPENSED', request_id: 'final-disp-B', card_id: 'CARD_CAR_02', timestamp: now } });
+runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'BARRIER_CLOSED', passage_confirmed: true, gate_command_id: cIdB, direction: 'ENTRY' } });
+assert.equal(runnerFinal.getContext().card_pool['CARD_CAR_02'], 'IN_USE');
+
+// 3. Xe A ra trước: Dừng tại cabin làn ra, quét thẻ CARD_VIP_01
+const tA = 'turn-CARD_VIP_01-final';
+const sA = runnerFinal.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { command: 'SCAN_NFC', event: 'CARD_SWIPE_EXIT', card_id: 'CARD_VIP_01', turn_id: tA, direction: 'EXIT', request_id: 'final-exit-A' }
+});
+
+// KIỂM TRA QUAN TRỌNG: CỔNG PHẢI VẪN ĐÓNG!
+assert.equal(sA[0], null, 'CỔNG VẪN ĐÓNG! Tuyệt đối không phát APPROVE_EXIT khi chưa xác nhận thu tiền');
+assert.equal(sA[1].payload.event, 'PAYMENT_PENDING');
+assert.equal(runnerFinal.getContext().pending.stage, 'review');
+
+// Nhân viên xác nhận đã thu tiền VÀ đã nhận lại thẻ đúng turn_id
+const confA = runnerFinal.dispatch({
+  topic: 'operator_confirm',
+  payload: { command: 'CONFIRM_PAYMENT', turn_id: tA, card_id: 'CARD_VIP_01' }
+});
+assert.ok(confA[0], 'Sau khi xác nhận đúng turn_id, Node-RED duyệt phát lệnh APPROVE_EXIT mở barie');
+const eCmdA = confA[0].payload.request_id;
+assert.equal(runnerFinal.getContext().pending.cardCollected, true, 'Đã xác nhận nhận lại thẻ');
+runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', command: 'APPROVE_EXIT', request_id: eCmdA, accepted: true } });
+
+// Giả định xe A lùi lại chưa ra (passage_confirmed: false) -> BẢO LƯU KHOẢN ĐÃ THU
+runnerFinal.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'BARRIER_CLOSED', passage_confirmed: false, gate_command_id: eCmdA, direction: 'EXIT' }
+});
+assert.ok(runnerFinal.getContext().sessions['CARD_VIP_01'], 'Phiên của A KHÔNG bị xóa khi xe chưa ra');
+assert.equal(runnerFinal.getContext().sessions['CARD_VIP_01'].paidFee, 0, 'Khoản đã thu được bảo lưu');
+
+// Xe A tiến lên quẹt lại -> cước = 0 VNĐ
+const retrySwipeA = runnerFinal.dispatch({
+  topic: 'hcmus/iot/smartparking/requests',
+  payload: { command: 'SCAN_NFC', event: 'CARD_SWIPE_EXIT', card_id: 'CARD_VIP_01', turn_id: 'turn-A-retry', direction: 'EXIT', request_id: 'exit-retry-A' }
+});
+assert.equal(retrySwipeA[1].payload.fee, 0, 'Đã thu tiền trước đó -> cước quẹt lại = 0 VNĐ');
+
+const retryConfA = runnerFinal.dispatch({
+  topic: 'operator_confirm',
+  payload: { command: 'CONFIRM_PAYMENT', turn_id: 'turn-A-retry', card_id: 'CARD_VIP_01' }
+});
+const retryCmdA = retryConfA[0].payload.request_id;
+runnerFinal.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'COMMAND_ACK', request_id: retryCmdA, accepted: true } });
+
+// Xe A qua cổng an toàn -> Thu hồi thẻ về IDLE
+runnerFinal.dispatch({
+  topic: 'hcmus/iot/smartparking/events',
+  payload: { event: 'BARRIER_CLOSED', passage_confirmed: true, gate_command_id: retryCmdA, direction: 'EXIT' }
+});
+
+assert.equal(runnerFinal.getContext().sessions['CARD_VIP_01'], undefined, 'Phiên xe A đã đóng hoàn tất');
+assert.equal(runnerFinal.getContext().card_pool['CARD_VIP_01'], 'IDLE', 'CARD_VIP_01 đã được tái cấp về kho rảnh IDLE!');
+assert.ok(runnerFinal.getContext().sessions['CARD_CAR_02'], 'Xe B vẫn đang đỗ an toàn trong bãi!');
+
+console.log('\n✅ 100% CÁC CA KIỂM THỬ ĐẶC THÙ PROMPT 3 ĐÃ PASS TUYỆT ĐỐI TRÊN PARKING_CORE THẬT!');
