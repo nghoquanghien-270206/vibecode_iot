@@ -70,12 +70,22 @@
     },
     {
       "type": "wokwi-pushbutton",
+      "id": "btn_dispenser",
+      "top": 260,
+      "left": -60,
+      "attrs": {
+        "color": "green",
+        "label": "LAY THE - LAN VAO (Pin 17)"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
       "id": "btn_nfc",
       "top": 360,
       "left": -60,
       "attrs": {
         "color": "orange",
-        "label": "1. NFC TAP (Pin 15)"
+        "label": "QUET THE - CABIN LAN RA (Pin 15)"
       }
     },
     {
@@ -299,6 +309,22 @@
       "esp:32",
       "mq2_pot:SIG",
       "purple",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.2",
+      "btn_dispenser:1.l",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:17",
+      "btn_dispenser:2.l",
+      "green",
       [
         "v0"
       ]
