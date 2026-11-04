@@ -23,6 +23,8 @@ export class CityParking3D {
   private lastFrameTime: number = performance.now();
 
   // Cần chắn Barie cơ khí
+  private outerBoom: THREE.Group | null = null;
+  private water: THREE.Points | null = null;
   private barrierPivot: THREE.Group | null = null;
 
   // Đèn còi báo động khẩn cấp
@@ -81,11 +83,10 @@ export class CityParking3D {
 
     // 3. Xây dựng môi trường không gian
     this.setupLighting();
-    this.buildCitySkyline();
     this.buildGroundAndRoads();
     this.buildParkingBays();
     this.buildSecurityBoothAndGate();
-    this.buildStreetLights();
+    this.buildGarage();
     this.buildFireSmokeEffect();
 
     // 4. Bắt đầu Render Loop
@@ -119,40 +120,6 @@ export class CityParking3D {
     const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.4);
     fillLight.position.set(-25, 20, -25);
     this.scene.add(fillLight);
-  }
-
-  private buildCitySkyline() {
-    const buildingMat = new THREE.MeshStandardMaterial({
-      color: 0x111622,
-      roughness: 0.8,
-      metalness: 0.2
-    });
-    const windowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-
-    const buildings = [
-      { x: -30, z: -25, w: 16, h: 42, d: 20 },
-      { x: -32, z: 8,   w: 14, h: 32, d: 24 },
-      { x: 30,  z: -25, w: 16, h: 38, d: 20 },
-      { x: 32,  z: 10,  w: 16, h: 48, d: 22 },
-      { x: 0,   z: -35, w: 42, h: 28, d: 16 }
-    ];
-
-    buildings.forEach((b) => {
-      const bMesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), buildingMat);
-      bMesh.position.set(b.x, b.h / 2, b.z);
-      this.scene.add(bMesh);
-
-      for (let floor = 4; floor < b.h - 4; floor += 5) {
-        for (let col = -b.w / 2 + 3; col < b.w / 2 - 2; col += 4) {
-          if (Math.sin(floor * 7 + col * 13) > 0.1) {
-            const win = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.8), windowMat);
-            win.position.set(b.x + col, floor, b.z + (b.z > 0 ? -b.d / 2 - 0.05 : b.d / 2 + 0.05));
-            if (b.z > 0) win.rotation.y = Math.PI;
-            this.scene.add(win);
-          }
-        }
-      }
-    });
   }
 
   private buildGroundAndRoads() {
@@ -371,24 +338,30 @@ export class CityParking3D {
     this.barrierPivot = new THREE.Group();
     this.barrierPivot.position.set(-3.4, 1.4, gateZ);
 
-    const boom = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.07, 0.07, 6.8, 16),
-      new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 })
-    );
-    boom.geometry.rotateZ(Math.PI / 2);
-    boom.geometry.translate(3.4, 0, 0);
-    boom.castShadow = true;
-    this.barrierPivot.add(boom);
-
-    for (let i = 0.6; i <= 6.2; i += 0.9) {
-      const stripe = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.076, 0.076, 0.4, 16),
-        new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+    this.outerBoom = new THREE.Group();
+    this.outerBoom.position.x = 1.6;
+    this.barrierPivot.add(this.outerBoom);
+    const addSegment = (parent: THREE.Group, length: number) => {
+      const arm = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.07, 0.07, length, 16),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626 })
       );
-      stripe.geometry.rotateZ(Math.PI / 2);
-      stripe.geometry.translate(i, 0, 0);
-      this.barrierPivot.add(stripe);
-    }
+      arm.rotation.z = Math.PI / 2;
+      arm.position.x = length / 2;
+      parent.add(arm);
+      for (let x = 0.4; x < length - 0.2; x += 0.8) {
+        const stripe = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.074, 0.074, 0.28, 16),
+          new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+        );
+        stripe.rotation.z = Math.PI / 2;
+        stripe.position.x = x;
+        parent.add(stripe);
+      }
+    };
+    addSegment(this.barrierPivot, 1.6);
+    addSegment(this.outerBoom, 5.2);
+    this.outerBoom.add(new THREE.Mesh(new THREE.SphereGeometry(0.12), new THREE.MeshStandardMaterial({ color: 0x64748b })));
     this.scene.add(this.barrierPivot);
 
     // Đèn còi báo động khẩn cấp
@@ -419,24 +392,72 @@ export class CityParking3D {
     this.scene.add(nfcScreen);
   }
 
-  private buildStreetLights() {
-    const lampPositions = [
-      { x: -10, z: -10 }, { x: 10, z: -10 },
-      { x: -10, z: 8 },   { x: 10, z: 8 }
-    ];
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8 });
+  private buildGarage() {
+    const concrete = new THREE.MeshStandardMaterial({ color: 0x475569 });
+    const pipe = new THREE.MeshStandardMaterial({ color: 0xc2413b });
+    const device = new THREE.MeshStandardMaterial({ color: 0xf59e0b });
+    const lamp = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+    const box = (size: [number, number, number], pos: [number, number, number], material: THREE.Material) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
+      mesh.position.set(...pos);
+      this.scene.add(mesh);
+      return mesh;
+    };
+    // Cutaway leaves the approach and most of the ceiling visible from above.
+    box([26, 3.6, 0.22], [0, 1.95, -16], concrete);
+    box([0.22, 3.6, 36], [-13, 1.95, 2], concrete);
+    box([0.22, 3.6, 36], [13, 1.95, 2], concrete);
+    box([26, 0.2, 5], [0, 3.85, -13.5], concrete);
+    box([15, 0.12, 0.12], [0, 3.4, -12], pipe);
+    const heads: Array<[number, number]> = [];
+    for (const x of [-7.5, 7.5]) {
+      box([0.12, 0.12, 20], [x, 3.4, -2], pipe);
+      for (const z of [-3, 2.5]) {
+        box([0.12, 0.28, 0.12], [x, 3.26, z], pipe);
+        heads.push([x, z]);
+      }
+    }
+    for (const x of [-4, 4]) {
+      for (const z of [-10, -2, 6, 14]) {
+        box([1.8, 0.08, 0.22], [x, 3.58, z], lamp);
+      }
+    }
+    box([0.28, 0.16, 0.28], [0, 3.5, -0.25], device).name = 'MQ-2';
+    for (const [name, x, z, targetX, targetZ] of [
+      ['CAM_IN', -4, 8.5, -1.8, 13.5],
+      ['CAM_OUT', 4, 17.5, 1.8, 12.5]
+    ] as const) {
+      const camera = box([0.28, 0.2, 0.42], [x, 2, z], device);
+      camera.name = name;
+      camera.lookAt(targetX, 0.6, targetZ);
+    }
+    for (const [name, z] of [['S1', 16.8], ['S2', 9.3]] as const) {
+      box([5.8, 0.012, 0.04], [0, 0.17, z], device).name = name;
+    }
+    const drops = new Float32Array(heads.length * 48 * 3);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(drops, 3));
+    this.water = new THREE.Points(geometry, new THREE.PointsMaterial({ color: 0x67e8f9, size: 0.055 }));
+    this.water.userData.heads = heads;
+    this.water.visible = false;
+    this.water.frustumCulled = false;
+    this.scene.add(this.water);
+  }
 
-    lampPositions.forEach((pos) => {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 6.0, 12), poleMat);
-      pole.position.set(pos.x, 3.0, pos.z);
-      this.scene.add(pole);
-
-      const spotLight = new THREE.SpotLight(0xf8fafc, 2.2, 22, Math.PI / 4, 0.5, 1.2);
-      spotLight.position.set(pos.x > 0 ? pos.x - 1.0 : pos.x + 1.0, 5.8, pos.z);
-      spotLight.target.position.set(pos.x > 0 ? pos.x - 2.5 : pos.x + 2.5, 0, pos.z);
-      this.scene.add(spotLight);
-      this.scene.add(spotLight.target);
+  private updateWater(now: number) {
+    if (!this.water) return;
+    this.water.visible = state.sprinklerActive;
+    if (!this.water.visible) return;
+    const positions = this.water.geometry.getAttribute('position');
+    const heads = this.water.userData.heads as Array<[number, number]>;
+    heads.forEach(([x, z], head) => {
+      for (let i = 0; i < 48; i++) {
+        const progress = (now / 780 + i / 48) % 1;
+        const angle = i * 2.39996;
+        positions.setXYZ(head * 48 + i, x + Math.cos(angle) * progress, 3.12 - progress * 2.9, z + Math.sin(angle) * progress);
+      }
     });
+    positions.needsUpdate = true;
   }
 
   private buildFireSmokeEffect() {
@@ -445,9 +466,9 @@ export class CityParking3D {
     const positions = new Float32Array(particleCount * 3);
 
     for (let i = 0; i < particleCount; i++) {
-      positions[i * 3]     = -3.4 + (Math.random() - 0.5) * 1.5;
-      positions[i * 3 + 1] = 0.5 + Math.random() * 3.5;
-      positions[i * 3 + 2] = PARKING_SPECS.GATE_Z + (Math.random() - 0.5) * 1.5;
+      positions[i * 3]     = 0 + (Math.random() - 0.5) * 1.5;
+      positions[i * 3 + 1] = 2.75 + Math.random() * 0.75;
+      positions[i * 3 + 2] = -0.25 + (Math.random() - 0.5) * 1.5;
     }
 
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -717,6 +738,9 @@ export class CityParking3D {
     if (this.barrierPivot) {
       this.barrierPivot.rotation.z = THREE.MathUtils.degToRad(state.barrierCurrentAngle);
     }
+
+    if (this.outerBoom && this.barrierPivot) this.outerBoom.rotation.z = -this.barrierPivot.rotation.z;
+    this.updateWater(now);
 
     // 4. Đồng bộ màu đèn LED chỉ thị tại 4 ô đỗ
     (['A1', 'A2', 'B1', 'B2'] as SlotId[]).forEach((id) => {

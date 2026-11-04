@@ -71,6 +71,7 @@ export interface SystemState {
   emergencyReason: string;
   emergencySource: 'HARDWARE' | 'TEST_FLAME' | 'TEST_GAS' | 'NONE';
   mq2Value: number;
+  sprinklerActive: boolean;
 
   // Âm thanh Web Audio
   audioMuted: boolean;
@@ -106,6 +107,7 @@ export const state: SystemState = {
   emergencyReason: '',
   emergencySource: 'NONE',
   mq2Value: 120,
+  sprinklerActive: false,
 
   audioMuted: false,
   currentStepDescription: 'Sẵn sàng. Nhấn "Cho xe đến cổng" để bắt đầu quy trình.',
@@ -158,13 +160,13 @@ export function addLog(
 }
 
 // Tính phí theo đúng công thức đồ án:
-// Dưới hoặc bằng 5 phút: Miễn phí (0 VNĐ)
-// Trên 5 phút: 5.000 VNĐ cho mỗi block 60 phút
+// Dưới hoặc bằng 10 phút: Miễn phí (0 VNĐ)
+// Trên 10 phút: 25.000 VNĐ cho mỗi block 60 phút
 export function calculateParkingFee(checkInTimeMs: number, checkOutTimeMs: number = Date.now()): { minutes: number; fee: number } {
   const elapsedMinutes = Math.max(0, Math.floor((checkOutTimeMs - checkInTimeMs) / 60000));
-  if (elapsedMinutes <= 5) {
+  if (elapsedMinutes <= 10) {
     return { minutes: elapsedMinutes, fee: 0 };
   }
-  const billableHours = Math.ceil((elapsedMinutes - 5) / 60);
-  return { minutes: elapsedMinutes, fee: billableHours * 5000 };
+  const billableHours = Math.ceil((elapsedMinutes - 10) / 60);
+  return { minutes: elapsedMinutes, fee: billableHours * 25000 };
 }

@@ -265,6 +265,7 @@ export class ParkingController {
   // ==========================================
   public triggerEmergency(source: 'TEST_FLAME' | 'TEST_GAS' | 'HARDWARE', reason: string) {
     state.emergency = true;
+    if (state.mode === 'SIMULATION') state.sprinklerActive = true;
     state.emergencyReason = reason;
     state.emergencySource = source;
     state.barrierState = 'EMERGENCY';
@@ -285,6 +286,7 @@ export class ParkingController {
     }
 
     state.emergency = false;
+    state.sprinklerActive = false;
     state.emergencyReason = '';
     state.emergencySource = 'NONE';
     state.barrierState = state.mode === 'HARDWARE' ? 'OPENING' : 'CLOSING';
@@ -326,6 +328,8 @@ export class ParkingController {
         addLog('NFC', `[ESP32 DUYỆT VÀO] Thẻ [${cardId}] -> Mở cổng vào ô [${slot}]`, 'SUCCESS');
       }
 
+    } else if (eventName === 'REQUEST_REJECTED') {
+      addLog('NFC', payload.reason || 'Yêu cầu bị từ chối', 'WARNING');
     } else if (eventName === 'NFC_REJECTED_FULL') {
       soundFx.playNfcReject();
       addLog('NFC', `[ESP32 TỪ CHỐI] Bãi đã đầy (0/4)! Khóa cổng Barie.`, 'DANGER');
@@ -563,7 +567,7 @@ export class ParkingController {
           'SUCCESS'
         );
 
-        state.activeSessions.push({
+        if (state.mode === 'SIMULATION') state.activeSessions.push({
           id: `sess_${Date.now()}`,
           cardId: entity.cardId,
           slotId: entity.targetSlot,

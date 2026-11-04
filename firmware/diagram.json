@@ -3,6 +3,8 @@
   "author": "HCMUS FIT - Smart City Parking IoT",
   "editor": "wokwi",
   "parts": [
+    {"type":"wokwi-led","id":"pump_led","top":220,"left":590,"attrs":{"color":"blue","label":"PUMP WA/WB"}},
+    {"type":"wokwi-resistor","id":"pump_res","top":225,"left":530,"attrs":{"value":"220"}},
     {
       "type": "board-esp32-devkit-c-v4",
       "id": "esp",
@@ -158,6 +160,9 @@
     }
   ],
   "connections": [
+    ["esp:16", "pump_res:1", "blue", []],
+    ["pump_res:2", "pump_led:A", "blue", []],
+    ["pump_led:C", "esp:GND.1", "black", []],
     [
       "esp:TX",
       "$serialMonitor:RX",

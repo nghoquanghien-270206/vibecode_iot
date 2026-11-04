@@ -1,0 +1,11 @@
+{
+  "name": "smart-parking-control",
+  "private": true,
+  "scripts": {
+    "start": "node-red --userDir . flows.json"
+  },
+  "dependencies": {
+    "node-red": "^4.0.0",
+    "@flowfuse/node-red-dashboard": "^1.0.0"
+  }
+}

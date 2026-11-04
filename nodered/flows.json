@@ -34,7 +34,11 @@
     "rh": 0,
     "x": 170,
     "y": 140,
-    "wires": [["fn_parse_status", "ui_debug_status"]]
+    "wires": [
+      [
+        "parking_core"
+      ]
+    ]
   },
   {
     "id": "mqtt_in_events",
@@ -50,57 +54,11 @@
     "rh": 0,
     "x": 160,
     "y": 280,
-    "wires": [["fn_check_emergency"]]
-  },
-  {
-    "id": "fn_parse_status",
-    "type": "function",
-    "z": "tab_smart_parking",
-    "name": "Tách dữ liệu hiển thị & Cloud",
-    "func": "// Tách số chỗ trống và mức khói MQ-2\nmsg.free_slots = msg.payload.free_slots;\nmsg.mq2_value = msg.payload.mq2_value;\n\n// Chuẩn bị payload gửi lên Cloud ThingSpeak\nmsg.thingspeak = {\n    url: 'https://api.thingspeak.com/update',\n    method: 'GET',\n    params: {\n        api_key: 'THINGSPEAK_API_KEY_HERE',\n        field1: msg.free_slots,\n        field2: 4 - msg.free_slots,\n        field3: msg.mq2_value\n    }\n};\nreturn msg;",
-    "outputs": 1,
-    "noerr": 0,
-    "initialize": "",
-    "finalize": "",
-    "libs": [],
-    "x": 450,
-    "y": 140,
-    "wires": [["ui_gauge_free", "ui_chart_mq2"]]
-  },
-  {
-    "id": "fn_check_emergency",
-    "type": "function",
-    "z": "tab_smart_parking",
-    "name": "Kiểm tra khẩn cấp & Gửi Telegram",
-    "func": "if (msg.payload.event === 'EMERGENCY_ALERT') {\n    const reason = msg.payload.cause || 'Báo cháy MQ-2';\n    return {\n        payload: {\n            chat_id: 'YOUR_TELEGRAM_CHAT_ID',\n            text: '🚨 [HCMUS IoT] CẢNH BÁO BÃI ĐỖ XE: Phát hiện nguy cơ ' + reason + '! Barie đã tự động mở thoát hiểm.'\n        }\n    };\n}\nreturn null;",
-    "outputs": 1,
-    "noerr": 0,
-    "initialize": "",
-    "finalize": "",
-    "libs": [],
-    "x": 480,
-    "y": 280,
-    "wires": [["http_telegram_alert"]]
-  },
-  {
-    "id": "http_telegram_alert",
-    "type": "http request",
-    "z": "tab_smart_parking",
-    "name": "Bắn thông báo Telegram Bot",
-    "method": "POST",
-    "ret": "obj",
-    "paytoqs": "ignore",
-    "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/sendMessage",
-    "tls": "",
-    "persist": false,
-    "proxy": "",
-    "insecureHTTPParser": false,
-    "authType": "",
-    "senderr": false,
-    "headers": [],
-    "x": 800,
-    "y": 280,
-    "wires": [[]]
+    "wires": [
+      [
+        "parking_core"
+      ]
+    ]
   },
   {
     "id": "mqtt_out_commands",
@@ -121,62 +79,162 @@
     "wires": []
   },
   {
-    "id": "btn_open_gate",
-    "type": "inject",
+    "id": "mqtt_requests",
+    "type": "mqtt in",
     "z": "tab_smart_parking",
-    "name": "Test: Lệnh Mở Cổng Barie",
-    "props": [
-      {
-        "p": "payload"
-      }
+    "topic": "hcmus/iot/smartparking/requests",
+    "qos": "0",
+    "datatype": "json",
+    "broker": "mqtt_broker_config",
+    "wires": [
+      [
+        "parking_core"
+      ]
     ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "",
-    "payload": "{\"command\":\"OPEN_GATE\",\"source\":\"NodeRED_Inject\"}",
-    "payloadType": "json",
-    "x": 460,
-    "y": 400,
-    "wires": [["mqtt_out_commands"]]
+    "x": 160,
+    "y": 220
   },
   {
-    "id": "btn_close_gate",
-    "type": "inject",
+    "id": "mqtt_decisions",
+    "type": "mqtt out",
     "z": "tab_smart_parking",
-    "name": "Test: Lệnh Đóng Cổng Barie",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "",
-    "payload": "{\"command\":\"CLOSE_GATE\",\"source\":\"NodeRED_Inject\"}",
-    "payloadType": "json",
-    "x": 460,
-    "y": 460,
-    "wires": [["mqtt_out_commands"]]
+    "topic": "hcmus/iot/smartparking/events",
+    "qos": "0",
+    "retain": "false",
+    "broker": "mqtt_broker_config",
+    "wires": [],
+    "x": 790,
+    "y": 180
   },
   {
-    "id": "ui_debug_status",
-    "type": "debug",
+    "id": "parking_ui",
+    "type": "ui-base",
+    "name": "Điều hành hầm xe",
+    "path": "/parking"
+  },
+  {
+    "id": "parking_page",
+    "type": "ui-page",
+    "name": "Điều hành",
+    "ui": "parking_ui",
+    "path": "/control",
+    "icon": "dashboard",
+    "layout": "grid",
+    "theme": "parking_theme",
+    "order": 1
+  },
+  {
+    "id": "parking_theme",
+    "type": "ui-theme",
+    "name": "Parking",
+    "colors": {
+      "surface": "#ffffff",
+      "primary": "#2563eb",
+      "bgPage": "#f1f5f9",
+      "groupBg": "#ffffff",
+      "groupOutline": "#cbd5e1"
+    },
+    "sizes": {
+      "density": "default",
+      "pagePadding": "12px",
+      "groupGap": "12px",
+      "groupBorderRadius": "4px",
+      "widgetGap": "8px"
+    }
+  },
+  {
+    "id": "parking_group",
+    "type": "ui-group",
+    "name": "Điều hành mô phỏng",
+    "page": "parking_page",
+    "width": 12,
+    "order": 1
+  },
+  {
+    "id": "parking_summary",
+    "type": "ui-text",
     "z": "tab_smart_parking",
-    "name": "Debug Monitor",
-    "active": true,
-    "tosidebar": true,
-    "console": false,
-    "tostatus": false,
-    "complete": "payload",
-    "targetType": "msg",
-    "statusVal": "",
-    "statusType": "auto",
-    "x": 430,
-    "y": 80,
+    "group": "parking_group",
+    "order": 1,
+    "width": 12,
+    "label": "Trạng thái",
+    "format": "{{msg.payload}}",
     "wires": []
+  },
+  {
+    "id": "parking_confirm",
+    "type": "ui-button",
+    "z": "tab_smart_parking",
+    "group": "parking_group",
+    "order": 2,
+    "width": 6,
+    "label": "Xác nhận demo / đã thu phí",
+    "payload": "true",
+    "payloadType": "bool",
+    "topic": "operator_confirm",
+    "topicType": "str",
+    "wires": [
+      [
+        "parking_core"
+      ]
+    ]
+  },
+  {
+    "id": "parking_cancel",
+    "type": "ui-button",
+    "z": "tab_smart_parking",
+    "group": "parking_group",
+    "order": 3,
+    "width": 6,
+    "label": "Hủy yêu cầu chờ",
+    "payload": "true",
+    "payloadType": "bool",
+    "topic": "operator_cancel",
+    "topicType": "str",
+    "wires": [
+      [
+        "parking_core"
+      ]
+    ]
+  },
+  {
+    "id": "parking_tick",
+    "type": "inject",
+    "z": "tab_smart_parking",
+    "topic": "tick",
+    "repeat": "1",
+    "once": true,
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "wires": [
+      [
+        "parking_core"
+      ]
+    ]
+  },
+  {
+    "id": "parking_core",
+    "type": "function",
+    "z": "tab_smart_parking",
+    "name": "Điều phối demo trong RAM",
+    "func": "const s = context.get('parking') || { sessions: {}, slots: {}, lastStatus: 0, emergency: false, gateOpen: false };\nconst p = msg.payload || {};\nconst now = Date.now();\nlet command = null;\nlet decision = null;\nconst topic = msg.topic || '';\nconst allowed = ['CARD_VIP_01', 'CARD_CAR_02', 'CARD_CAR_03', 'CARD_CAR_04', 'NFC_HARDWARE_TAG'];\nconst slotIds = ['A1', 'A2', 'B1', 'B2'];\nconst fresh = () => now - s.lastStatus < 15000;\nconst free = () => slotIds.filter(id => s.slots[id] === 'FREE' && !Object.values(s.sessions).some(session => session.slot_id === id));\nconst reject = (reason, id) => { decision = { payload: { event: 'REQUEST_REJECTED', request_id: id, accepted: false, reason } }; };\nif (topic.endsWith('/status') && p.slots && typeof p.barrier_open === 'boolean') {\n    s.slots = p.slots;\n    s.lastStatus = now;\n    s.gateOpen = p.barrier_open;\n    s.emergency = p.emergency === true;\n    s.adc = p.mq2_value;\n    s.water = p.sprinkler_active === true;\n}\nif (p.event === 'EMERGENCY_ALERT') s.emergency = true;\nif (s.emergency) {\n    s.pending = null;\n}\nif (s.pending && now > s.pending.expires) s.pending = null;\nif (p.command === 'SCAN_NFC' || p.event === 'CARD_TAP') {\n    const card = p.card_id;\n    const session = s.sessions[card];\n    const direction = p.direction || (session ? 'EXIT' : 'ENTRY');\n    const slot = session ? session.slot_id : free()[0];\n    if (!fresh() || s.emergency || s.gateOpen || s.pending) reject('Cổng chưa sẵn sàng hoặc đang xử lý lượt khác', p.request_id);\n    else if (!allowed.includes(card)) reject('Thẻ chưa đăng ký', p.request_id);\n    else if ((direction === 'ENTRY' && session) || (direction === 'EXIT' && !session) || !['ENTRY', 'EXIT'].includes(direction)) reject('Chiều xe không khớp phiên', p.request_id);\n    else if (!slot) reject('Bãi hết ô khả dụng', p.request_id);\n    else {\n        const minutes = session ? Math.max(0, Math.floor((now - session.entry) / 60000)) : 0;\n        const fee = session?.paidFee ?? Math.ceil(Math.max(0, minutes - 10) / 60) * 25000;\n        s.pending = { card_id: card, slot_id: slot, direction, entry: now, fee, duration_min: minutes, request_id: p.request_id, stage: 'review', expires: now + 120000 };\n        decision = { payload: { event: 'REQUEST_PENDING', request_id: p.request_id, reason: 'Đang chờ xác nhận trên Dashboard' } };\n    }\n}\nif (topic === 'operator_cancel' && s.pending?.stage === 'review') s.pending = null;\nif (topic === 'operator_confirm' && s.pending?.stage === 'review' && fresh() && !s.gateOpen && !s.emergency) {\n    const q = s.pending;\n    if (q.direction === 'ENTRY' && !free().includes(q.slot_id)) {\n        reject('Ô đã không còn khả dụng', q.request_id);\n        s.pending = null;\n    } else {\n        if (q.direction === 'EXIT') s.sessions[q.card_id].paidFee = q.fee;\n        q.stage = 'command';\n        q.commandId = 'gate-' + msg._msgid;\n        q.expires = now + 5000;\n        command = { payload: { ...q, command: 'APPROVE_' + q.direction, request_id: q.commandId } };\n    }\n}\nconst q = s.pending;\nif (q && p.event === 'COMMAND_ACK' && q.commandId === p.request_id) {\n    if (q.stage === 'command' && p.accepted === true) {\n        q.stage = 'passage';\n        q.expires = now + 25000;\n        decision = { payload: { ...q, event: 'NFC_' + q.direction + '_APPROVED' } };\n    } else if (q.stage === 'command') {\n        reject('ESP32 từ chối mở cổng', q.request_id);\n        s.pending = null;\n    }\n}\nif (q?.stage === 'passage' && topic.endsWith('/requests') && p.command === 'VEHICLE_CLEARED' && p.direction === q.direction) {\n    q.clearId = p.request_id;\n    command = { payload: p };\n}\nif (q?.stage === 'passage' && p.event === 'BARRIER_CLOSED' && p.passage_confirmed === true && p.gate_command_id === q.commandId) {\n    if (q.direction === 'ENTRY') s.sessions[q.card_id] = { slot_id: q.slot_id, entry: q.entry };\n    else delete s.sessions[q.card_id];\n    s.pending = null;\n}\ncontext.set('parking', s);\nconst current = s.pending;\nconst summary = [\n    fresh() ? 'ESP32 online' : 'ESP32 offline',\n    'Ô khả dụng: ' + (fresh() ? free().length : '?') + '/4',\n    'ADC: ' + (s.adc ?? '?'),\n    s.emergency ? 'KHẨN CẤP' : (s.gateOpen ? 'Cổng mở' : 'Cổng đóng'),\n    s.water ? 'WA/WB đang phun' : 'WA/WB tắt',\n    'Phiên đang mở: ' + Object.entries(s.sessions).map(([card, session]) => card + ' ' + session.slot_id).join(', '),\n    current ? current.direction + ' ' + current.card_id + ' / ' + current.slot_id + ' / ' + current.fee + ' đ / ' + current.stage : 'Không có yêu cầu chờ'\n];\nreturn [command, decision, { payload: summary.join(' | ') }];",
+    "outputs": 3,
+    "wires": [
+      [
+        "mqtt_out_commands"
+      ],
+      [
+        "mqtt_decisions"
+      ],
+      [
+        "parking_summary"
+      ]
+    ],
+    "x": 465,
+    "y": 230
   }
 ]

@@ -73,30 +73,15 @@ unsigned long gateOpenTime = 0;
 const unsigned long GATE_MAX_TIMEOUT = 12000; // Timeout an toàn 12s nếu xe không qua
 unsigned long closeDelayTimer = 0;
 bool pendingClose = false;
+bool passageExit = false;
+String passageCommandId;
 
-// Bộ nhớ theo dõi thẻ trong bãi để tính phí
-struct ActiveCard {
-  String cardId;
-  unsigned long entryTimeMs;
-  bool active;
-  int slotIndex;
-};
-ActiveCard activeCards[4];
 const char* SLOT_IDS[] = { "A1", "A2", "B1", "B2" };
 bool* SLOT_VALUES[] = { &slotA1, &slotA2, &slotB1, &slotB2 };
 const int PIN_RESET = 23;
+const int PIN_SPRINKLER = 16;
 bool lastReset = HIGH;
-String requestedDirection;
 void publishStatus();
-void recountSlots() {
-  int used = 0;
-  for (int i = 0; i < 4; ++i) {
-    bool reserved = *SLOT_VALUES[i];
-    for (int j = 0; j < 4; ++j) if (activeCards[j].active && activeCards[j].slotIndex == i) reserved = true;
-    if (reserved) ++used;
-  }
-  freeSlots = 4 - used;
-}
 
 // Quản lý thời gian không chặn (Non-blocking Timers)
 unsigned long lastStatusPublish = 0;
@@ -133,7 +118,7 @@ void openBarrier(const char* reason) {
   Serial.printf("[GATE] Mở thanh chắn 90° (%s)\n", reason);
 }
 
-void closeBarrier() {
+void closeBarrier(bool passageConfirmed = false) {
   if (!isEmergency) {
     barrierServo.write(0);
     isBarrierOpen = false;
@@ -143,6 +128,8 @@ void closeBarrier() {
 
     StaticJsonDocument<200> doc;
     doc["event"] = "BARRIER_CLOSED";
+    doc["passage_confirmed"] = passageConfirmed;
+    doc["gate_command_id"] = passageCommandId;
     doc["timestamp"] = millis();
     char buf[200];
     serializeJson(doc, buf);
@@ -155,6 +142,7 @@ void closeBarrier() {
 // Báo động khẩn cấp CÓ CHỐT (Latching Emergency)
 void triggerEmergency(const char* cause) {
   isEmergency = true;
+  digitalWrite(PIN_SPRINKLER, HIGH);
   emergencyCause = String(cause);
   
   // Cưỡng chế mở thanh chắn 90° ngay lập tức
@@ -177,7 +165,7 @@ void triggerEmergency(const char* cause) {
   lcd.print("! CANH BAO CHAY !");
   lcd.setCursor(0, 1);
   lcd.print("MO CONG THOAT");
-  Serial.printf("[ALARM] KÍCH HOẠT BÁO CHÁY: %s (MQ-2: %d PPM)\n", cause, mq2Value);
+  Serial.printf("[ALARM] KÍCH HOẠT BÁO CHÁY: %s (MQ-2: %d ADC)\n", cause, mq2Value);
 }
 
 // Hủy trạng thái khẩn cấp (Chỉ hủy khi nguồn nguy hiểm đã an toàn)
@@ -186,11 +174,12 @@ bool resetEmergency() {
 
   // Kiểm tra điều kiện an toàn: Nếu nồng độ khói gas MQ-2 vẫn >= 500 thì KHÔNG ĐƯỢC RESET!
   if (mq2Value >= MQ2_THRESHOLD || digitalRead(PIN_BTN_EMERGENCY) == LOW) {
-    Serial.printf("[ALARM TỪ CHỐI] Không thể hủy báo động vì MQ-2 vẫn cao (%d PPM)!\n", mq2Value);
+    Serial.printf("[ALARM TỪ CHỐI] Không thể hủy báo động vì MQ-2 vẫn cao (%d ADC)!\n", mq2Value);
     return false;
   }
 
   isEmergency = false;
+  digitalWrite(PIN_SPRINKLER, LOW);
   emergencyCause = "";
   digitalWrite(PIN_LED_RED, LOW);
   digitalWrite(PIN_BUZZER, LOW);
@@ -213,127 +202,13 @@ bool resetEmergency() {
 // XỬ LÝ QUẸT THẺ NFC VÀO / RA & TÍNH TIỀN
 // ==========================================
 
-void processNFCCard(String cardId) {
-  if (isEmergency) return;
-  recountSlots();
-  Serial.printf("[NFC] Thẩm định mã thẻ: %s\n", cardId.c_str());
-
-  int cardIdx = -1;
-  for (int i = 0; i < 4; i++) {
-    if (activeCards[i].active && activeCards[i].cardId == cardId) {
-      cardIdx = i;
-      break;
-    }
-  }
-
-  if (requestedDirection == "ENTRY" && cardIdx != -1) return;
-  if (requestedDirection == "EXIT" && cardIdx == -1) return;
-  if (cardIdx != -1) {
-    // === XE XUẤT BÃI (CHECK-OUT) ===
-    unsigned long durationMs = millis() - activeCards[cardIdx].entryTimeMs;
-    unsigned long durationMin = durationMs / 60000;
-    
-    // Công thức tính tiền theo định mức:
-    // t <= 5 phút: 0 VNĐ
-    // t > 5 phút: 5.000 * ceil((t - 5) / 60)
-    long fee = 0;
-    if (durationMin > 5) {
-      long billableHours = (durationMin - 5 + 59) / 60;
-      fee = billableHours * 5000;
-    }
-
-    activeCards[cardIdx].active = false;
-
-    // Tiếng bíp ngắn xác nhận
-    digitalWrite(PIN_BUZZER, HIGH);
-
-    digitalWrite(PIN_BUZZER, LOW);
-
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("XE RA: "); lcd.print(cardId.substring(0, 8));
-    lcd.setCursor(0, 1);
-    lcd.print("PHI: "); lcd.print(fee); lcd.print(" VND");
-
-    openBarrier("NFC_EXIT_APPROVED");
-
-    StaticJsonDocument<300> doc;
-    doc["event"] = "NFC_EXIT_APPROVED";
-    doc["card_id"] = cardId;
-    doc["duration_min"] = durationMin;
-    doc["fee"] = fee;
-    doc["timestamp"] = millis();
-    char buf[300];
-    serializeJson(doc, buf);
-    mqttClient.publish(TOPIC_EVENTS, buf);
-
-  } else {
-    // === XE VÀO BÃI (CHECK-IN) ===
-    if (freeSlots <= 0) {
-      // HẾT CHỖ -> BÁO LỖI, KHÔNG MỞ CỔNG!
-      Serial.println("[NFC TỪ CHỐI] Bãi xe đã kín chỗ!");
-      
-      // 2 tiếng bíp cảnh báo từ chối
-      tone(PIN_BUZZER, 800, 160);
-      
-
-      digitalWrite(PIN_LED_RED, HIGH);
-
-      lcd.clear();
-      lcd.setCursor(0, 0);
-      lcd.print("BAI DA HET CHO!");
-      lcd.setCursor(0, 1);
-      lcd.print("KHONG THE VAO");
-
-      StaticJsonDocument<256> doc;
-      doc["event"] = "NFC_REJECTED_FULL";
-      doc["card_id"] = cardId;
-      doc["reason"] = "PARKING_FULL";
-      doc["timestamp"] = millis();
-      char buf[256];
-      serializeJson(doc, buf);
-      mqttClient.publish(TOPIC_EVENTS, buf);
-      return;
-    }
-
-    int assignedSlot = -1;
-    for (int i = 0; i < 4; ++i) {
-      bool used = *SLOT_VALUES[i];
-      for (int j = 0; j < 4; ++j) if (activeCards[j].active && activeCards[j].slotIndex == i) used = true;
-      if (!used) { assignedSlot = i; break; }
-    }
-    if (assignedSlot < 0) return;
-    // CÒN CHỖ -> CHO VÀO
-    for (int i = 0; i < 4; i++) {
-      if (!activeCards[i].active) {
-        activeCards[i].cardId = cardId;
-        activeCards[i].entryTimeMs = millis();
-        activeCards[i].active = true;
-        activeCards[i].slotIndex = assignedSlot;
-        break;
-      }
-    }
-
-    tone(PIN_BUZZER, 1200, 120);
-
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("THE: "); lcd.print(cardId.substring(0, 10));
-    lcd.setCursor(0, 1);
-    lcd.print("XIN MOI VAO BAI");
-
-    openBarrier("NFC_ENTRY_APPROVED");
-
-    StaticJsonDocument<256> doc;
-    doc["event"] = "NFC_ENTRY_APPROVED";
-    doc["slot_id"] = SLOT_IDS[assignedSlot];
-    doc["card_id"] = cardId;
-    doc["free_slots"] = freeSlots;
-    doc["timestamp"] = millis();
-    char buf[256];
-    serializeJson(doc, buf);
-    mqttClient.publish(TOPIC_EVENTS, buf);
-  }
+void publishCardTap(const char* card) {
+  StaticJsonDocument<160> doc;
+  doc["event"] = "CARD_TAP";
+  doc["card_id"] = card;
+  char buf[160];
+  serializeJson(doc, buf);
+  mqttClient.publish(TOPIC_EVENTS, buf);
 }
 
 // ==========================================
@@ -350,26 +225,40 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
   const char* cmd = doc["command"];
   if (!cmd) return;
 
-  if (String(cmd) == "SCAN_NFC") {
-    const char* card = doc["card_id"];
-    requestedDirection = String(doc["direction"] | "");
-    processNFCCard(card ? String(card) : "CARD_VIP_01");
-    requestedDirection = "";
-  } else if (String(cmd) == "VEHICLE_CLEARED") {
-    if (!isEmergency && digitalRead(PIN_GATE_S1) == HIGH && digitalRead(PIN_GATE_S2) == HIGH) closeBarrier();
-  } else if (String(cmd) == "VEHICLE_PARKED" || String(cmd) == "SLOT_CLEARED") {
-    const String card = String(doc["card_id"] | "");
+  const String command(cmd);
+  bool accepted = false;
+  if ((command == "APPROVE_ENTRY" || command == "APPROVE_EXIT") && !isEmergency && !isBarrierOpen) {
+    const char* card = doc["card_id"] | "";
+    const char* slot = doc["slot_id"] | "";
+    int index = -1;
+    for (int i = 0; i < 4; ++i) if (String(slot) == SLOT_IDS[i]) index = i;
+    if (card[0] && index >= 0) {
+      accepted = true;
+      const bool entry = command == "APPROVE_ENTRY";
+      passageExit = !entry;
+      passageCommandId = String(doc["request_id"] | "");
+      openBarrier(entry ? "NODE_RED_ENTRY" : "NODE_RED_EXIT");
+      lcd.clear();
+      lcd.print(entry ? "VAO O: " : "PHI: ");
+      if (entry) lcd.print(slot); else lcd.print(doc["fee"] | 0);
+    }
+  } else if (command == "VEHICLE_CLEARED") {
+    if (isBarrierOpen && !isEmergency && digitalRead(PIN_GATE_S1) == HIGH && digitalRead(PIN_GATE_S2) == HIGH) {
+      closeBarrier(true);
+      accepted = true;
+    }
+  } else if (command == "VEHICLE_PARKED" || command == "SLOT_CLEARED") {
     const String slot = String(doc["slot_id"] | "");
     for (int i = 0; i < 4; ++i) {
-      if (activeCards[i].active && activeCards[i].cardId == card && slot == SLOT_IDS[activeCards[i].slotIndex])
-        *SLOT_VALUES[activeCards[i].slotIndex] = String(cmd) == "VEHICLE_PARKED";
+      if (slot != SLOT_IDS[i]) continue;
+      *SLOT_VALUES[i] = command == "VEHICLE_PARKED";
+      accepted = true;
     }
-  } else if (String(cmd) == "RESET_EMERGENCY") {
-    resetEmergency();
-  } else if (String(cmd) == "TEST_FIRE") {
-    triggerEmergency("TEST_FIRE_COMMAND");
-  } else if (String(cmd) == "TEST_GAS") {
-    triggerEmergency("TEST_GAS_COMMAND");
+  } else if (command == "RESET_EMERGENCY") {
+    accepted = resetEmergency();
+  } else if (command == "TEST_FIRE" || command == "TEST_GAS") {
+    if (!isEmergency) triggerEmergency(command == "TEST_FIRE" ? "TEST_FIRE_COMMAND" : "TEST_GAS_COMMAND");
+    accepted = true;
   }
   const char* requestId = doc["request_id"] | "";
   if (requestId[0]) {
@@ -377,6 +266,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     ack["event"] = "COMMAND_ACK";
     ack["request_id"] = requestId;
     ack["command"] = cmd;
+    ack["accepted"] = accepted;
     char ackBuffer[384];
     serializeJson(ack, ackBuffer);
     mqttClient.publish(TOPIC_EVENTS, ackBuffer);
@@ -453,6 +343,8 @@ void setup() {
   pinMode(PIN_RESET, INPUT_PULLUP);
 
   pinMode(PIN_BUZZER, OUTPUT);
+  pinMode(PIN_SPRINKLER, OUTPUT);
+  digitalWrite(PIN_SPRINKLER, LOW);
   pinMode(PIN_LED_GREEN, OUTPUT);
   pinMode(PIN_LED_RED, OUTPUT);
   digitalWrite(PIN_BUZZER, LOW);
@@ -477,7 +369,6 @@ void setup() {
   mqttClient.setSocketTimeout(1);
   mqttClient.setKeepAlive(30);
 
-  for (int i = 0; i < 4; i++) activeCards[i].active = false;
 }
 
 // ==========================================
@@ -507,8 +398,7 @@ void loop() {
   if (lastB2 == HIGH && curB2 == LOW) { slotB2 = !slotB2; Serial.printf("[SENSOR] Ô B2: %s\n", slotB2 ? "CÓ XE" : "TRỐNG"); }
   lastB2 = curB2;
 
-  int occupiedCount = (slotA1 ? 1 : 0) + (slotA2 ? 1 : 0) + (slotB1 ? 1 : 0) + (slotB2 ? 1 : 0);
-  recountSlots();
+  freeSlots = 4 - slotA1 - slotA2 - slotB1 - slotB2;
 
   // 3. Đọc Cảm biến MQ-2 và Nút nhấn khẩn cấp (Emergency Latching)
   mq2Value = analogRead(PIN_MQ2);
@@ -523,7 +413,7 @@ void loop() {
   if (lastReset == HIGH && curReset == LOW) resetEmergency();
   lastReset = curReset;
 
-  // Tự động kích hoạt khi MQ-2 vượt ngưỡng 500 PPM
+  // Tự động kích hoạt khi MQ-2 vượt ngưỡng 500 ADC
   if (mq2Value > MQ2_THRESHOLD && !isEmergency) {
     triggerEmergency("RO_RI_KHOI_GAS_MQ2");
   }
@@ -540,7 +430,7 @@ void loop() {
   // 4. Đọc Nút Quẹt Thẻ NFC Vật Lý (Chân 15)
   bool curNfc = digitalRead(PIN_NFC_BUTTON);
   if (lastNfc == HIGH && curNfc == LOW) {
-    processNFCCard("NFC_HARDWARE_TAG");
+    publishCardTap("NFC_HARDWARE_TAG");
   }
   lastNfc = curNfc;
 
@@ -549,36 +439,24 @@ void loop() {
   bool curS2 = digitalRead(PIN_GATE_S2);
 
   if (isBarrierOpen && !isEmergency) {
-    // Nếu xe chạm S1 (trước cổng)
-    if (lastS1 == HIGH && curS1 == LOW) {
+    const bool first = passageExit ? curS2 : curS1;
+    const bool second = passageExit ? curS1 : curS2;
+    const bool lastFirst = passageExit ? lastS2 : lastS1;
+    const bool lastSecond = passageExit ? lastS1 : lastS2;
+    if (passageState == GATE_OPEN_WAITING_CAR && lastFirst && !first && second) {
       passageState = GATE_CAR_AT_S1;
-      Serial.println("[GATE SENSOR] Xe tiếp cận cảm biến S1 (trước cổng)");
     }
-
-    // Nếu xe chạm S2 (sau cổng)
-    if (lastS2 == HIGH && curS2 == LOW) {
+    if (passageState == GATE_CAR_AT_S1 && lastSecond && !second) {
       passageState = GATE_CAR_AT_S2;
-      Serial.println("[GATE SENSOR] Xe tiếp cận cảm biến S2 (sau cổng)");
     }
-
-    // Khi xe nhả khỏi S2 (curS2 chuyển từ LOW -> HIGH): Đuôi xe đã qua hẳn!
-    if (lastS2 == LOW && curS2 == HIGH) {
-      if (passageState == GATE_CAR_AT_S2 || passageState == GATE_CAR_AT_S1 || passageState == GATE_OPEN_WAITING_CAR) {
-        passageState = GATE_SAFE_TO_CLOSE;
-        closeDelayTimer = millis();
-        pendingClose = true;
-        Serial.println("[GATE SENSOR] Đuôi xe đã vượt qua S2 an toàn -> Chuẩn bị đóng Barie");
-      }
+    if (passageState == GATE_CAR_AT_S2 && !lastSecond && second && first) {
+      passageState = GATE_SAFE_TO_CLOSE;
+      closeDelayTimer = millis();
+      pendingClose = true;
     }
-
-    // Hẹn giờ đóng không chặn sau 600ms kể từ khi qua hẳn S2
-    if (pendingClose && curS1 == HIGH && curS2 == HIGH && (millis() - closeDelayTimer > 600)) {
-      closeBarrier();
-    }
-
-    // Timeout an toàn: Nếu mở cổng mà sau 12 giây xe không qua, tự hạ Barie
-    if (!pendingClose && passageState == GATE_OPEN_WAITING_CAR && curS1 == HIGH && curS2 == HIGH && (millis() - gateOpenTime > GATE_MAX_TIMEOUT)) {
-      Serial.println("[GATE TIMEOUT] Quá thời gian chờ (12s) -> Tự động đóng cổng an toàn");
+    if (pendingClose && curS1 == HIGH && curS2 == HIGH && millis() - closeDelayTimer > 600) {
+      closeBarrier(true);
+    } else if (!pendingClose && curS1 == HIGH && curS2 == HIGH && millis() - gateOpenTime > GATE_MAX_TIMEOUT) {
       closeBarrier();
     }
   }
@@ -603,13 +481,14 @@ void loop() {
 }
 
 void publishStatus() {
-  recountSlots();
+  freeSlots = 4 - slotA1 - slotA2 - slotB1 - slotB2;
     StaticJsonDocument<768> doc;
     doc["device_id"] = MQTT_CLIENT_ID;
     doc["free_slots"] = freeSlots;
     doc["total_slots"] = 4;
     doc["barrier_open"] = isBarrierOpen;
     doc["emergency"] = isEmergency;
+    doc["sprinkler_active"] = isEmergency;
     doc["emergency_cause"] = emergencyCause;
     doc["mq2_value"] = mq2Value;
 

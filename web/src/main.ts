@@ -214,7 +214,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // 4. Cảm biến khí gas / khói MQ-2
     const valMq2 = document.getElementById('val-mq2')!;
     const dotMq2 = document.getElementById('dot-mq2')!;
-    valMq2.textContent = `${curState.mq2Value} PPM`;
+    valMq2.textContent = `${curState.mq2Value} ADC`;
     if (curState.mq2Value >= 500) {
       dotMq2.className = 'status-indicator ind-red';
     } else {

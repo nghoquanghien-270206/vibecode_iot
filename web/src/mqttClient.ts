@@ -17,7 +17,7 @@ function acknowledge(data: any) {
   if (!entry) return;
   clearTimeout(entry.timer);
   pending.delete(id);
-  addLog('SYS', `ESP32 đã nhận lệnh ${entry.command} (${id}).`, 'SUCCESS');
+  addLog('SYS', data.reason || `Đã nhận phản hồi ${entry.command} (${id}).`, data.accepted === false ? 'WARNING' : 'SUCCESS');
 }
 
 
@@ -35,7 +35,8 @@ export function initMQTT() {
       addLog('SYS', `ESP32 chưa xác nhận ${command} sau 10 giây. Kiểm tra Wokwi/Serial; không tự coi lệnh thành công.`, 'WARNING');
     }, 10000);
     pending.set(request_id, { command, timer });
-    client.publish(TOPIC_COMMANDS, JSON.stringify({ ...payload, request_id }), { qos: 0, retain: false }, err => {
+    const destination = command === 'SCAN_NFC' || command === 'VEHICLE_CLEARED' ? 'hcmus/iot/smartparking/requests' : TOPIC_COMMANDS;
+    client.publish(destination, JSON.stringify({ ...payload, request_id }), { qos: 0, retain: false }, err => {
       if (err) { clearTimeout(timer); pending.delete(request_id); addLog('SYS', `Gửi ${command} thất bại: ${err.message}`, 'DANGER'); }
     });
     addLog('SYS', `Đã gửi ${command}, đang chờ ESP32 xác nhận.`, 'INFO');
@@ -73,7 +74,10 @@ export function initMQTT() {
         if (topic === TOPIC_EVENTS && typeof data.event === 'string') {
           state.lastHardwareTelemetryTime = Date.now();
           if (data.event === 'COMMAND_ACK') acknowledge(data);
-          else handleHardwareEvent(data);
+          else {
+            acknowledge(data);
+            handleHardwareEvent(data);
+          }
           notifyStateChange();
           return;
         }
@@ -139,6 +143,8 @@ function handleHardwareStatus(data: any) {
       parkingController.resetEmergency();
     }
   }
+
+  if (typeof data.sprinkler_active === 'boolean') state.sprinklerActive = data.sprinkler_active;
 
   if (data.slots) {
     (['A1', 'A2', 'B1', 'B2'] as SlotId[]).forEach((id) => {
