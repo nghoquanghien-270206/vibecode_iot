@@ -46,7 +46,7 @@ export class ParkingController {
   // ==========================================
   // BƯỚC 1: YÊU CẦU "CHO XE ĐẾN CỔNG"
   // ==========================================
-  public requestCarApproach(cardId: string = 'CARD_VIP_01'): boolean {
+  public requestCarApproach(cardId: string = ''): boolean {
     if (state.emergency) {
       addLog('ALARM', 'Hệ thống đang trong tình trạng báo cháy khẩn cấp! Không thể điều xe vào.', 'DANGER');
       return false;
@@ -99,9 +99,11 @@ export class ParkingController {
 
     this.activeMovements.set(vehicleId, movement);
     state.activeVehicles = Array.from(this.activeMovements.values()).map((m) => m.entity);
-    state.currentStepDescription = `Xe [${cardId}] đang di chuyển vào bãi, chuẩn bị dừng trước vạch STOP cạnh máy cấp thẻ RFID...`;
+    state.currentStepDescription = cardId
+      ? `Xe [${cardId}] đang di chuyển vào bãi, chuẩn bị dừng trước vạch STOP cạnh máy cấp thẻ RFID...`
+      : 'Xe đang di chuyển vào bãi, chuẩn bị dừng trước vạch STOP cạnh máy cấp thẻ RFID...';
     
-    addLog('SYS', `Xe [${cardId}] xuất phát tiếp cận cổng bãi xe...`, 'INFO');
+    addLog('SYS', cardId ? `Xe [${cardId}] xuất phát tiếp cận cổng bãi xe...` : 'Xe xuất phát tiếp cận cổng bãi xe...', 'INFO');
     notifyStateChange();
     return true;
   }
@@ -109,7 +111,7 @@ export class ParkingController {
   // ==========================================
   // BƯỚC 2: TÀI XẾ LẤY THẺ RFID TẠI MÁY PHÁT THẺ
   // ==========================================
-  public tapNfcCardAtGate(cardId: string): boolean {
+  public tapNfcCardAtGate(cardId?: string): boolean {
     if (state.emergency) {
       addLog('ALARM', 'Đang báo cháy! Thanh chắn đã mở sẵn để thoát hiểm.', 'DANGER');
       return false;
@@ -124,25 +126,29 @@ export class ParkingController {
       return false;
     }
 
-    waitingMovement.entity.cardId = cardId;
-
     if (state.mode === 'SIMULATION') {
-      return this.handleSimulationNfcEntry(waitingMovement);
+      return this.handleSimulationNfcEntry(waitingMovement, cardId);
     } else {
-      addLog('NFC', `[Gửi lệnh] Yêu cầu cấp thẻ RFID [${cardId}] gửi xuống ESP32 để thẩm định...`, 'INFO');
+      addLog('NFC', `[Gửi lệnh] Yêu cầu cấp thẻ RFID tự động gửi tới hệ thống để thẩm định...`, 'INFO');
       return true;
     }
   }
 
-  private handleSimulationNfcEntry(movement: VehicleMovementState): boolean {
-    const cardId = movement.entity.cardId;
+  private handleSimulationNfcEntry(movement: VehicleMovementState, cardId?: string): boolean {
+    let assignedCard = cardId || movement.entity.cardId;
+    if (!assignedCard) {
+      const demoPool = ['CARD_VIP_01', 'CARD_CAR_02', 'CARD_CAR_03', 'CARD_CAR_04'];
+      const activeCards = new Set(state.activeSessions.filter(s => s.status === 'ACTIVE').map(s => s.cardId));
+      assignedCard = demoPool.find(c => !activeCards.has(c)) || 'CARD_VIP_01';
+    }
+    movement.entity.cardId = assignedCard;
 
     if (state.freeSlots <= 0) {
       movement.entity.phase = 'REJECTED';
       movement.interactionStage = 'WINDOW_DOWN';
       state.dispenserState.status = 'PRESSING';
       state.dispenserState.message = 'ĐANG KIỂM TRA CHỖ...';
-      state.currentStepDescription = `[TỪ CHỐI] BÃI ĐÃ ĐẦY (0/4). Máy không thể cấp thẻ cho xe [${cardId}]!`;
+      state.currentStepDescription = `[TỪ CHỐI] BÃI ĐÃ ĐẦY (0/4). Máy không thể cấp thẻ cho xe!`;
       addLog('NFC', `[TỪ CHỐI] Bãi xe đã kín chỗ (0/4)! Máy phát thẻ từ chối cấp thẻ, cổng khóa.`, 'DANGER');
       notifyStateChange();
       return false;
@@ -166,8 +172,8 @@ export class ParkingController {
     state.dispenserState.status = 'PRESSING';
     state.dispenserState.message = 'ĐANG CẤP THẺ...';
 
-    addLog('NFC', `Thẻ [${cardId}] HỢP LỆ -> Cấp quyền vào ô [${targetSlot}]. Tài xế đang lấy thẻ RFID...`, 'SUCCESS');
-    state.currentStepDescription = `Thẻ hợp lệ. Tài xế đang thao tác lấy thẻ RFID từ máy cấp thẻ...`;
+    addLog('NFC', `Cấp thẻ [${assignedCard}] thành công -> Cấp quyền vào ô [${targetSlot}]. Tài xế đang lấy thẻ RFID...`, 'SUCCESS');
+    state.currentStepDescription = `Cấp thẻ [${assignedCard}] thành công. Tài xế đang lấy thẻ và chuẩn bị vào ô ${targetSlot}...`;
     notifyStateChange();
     return true;
   }
@@ -402,8 +408,14 @@ export class ParkingController {
         movement.interactionStage = 'WINDOW_DOWN';
         state.dispenserState.status = 'PRESSING';
         state.dispenserState.message = 'ĐANG CẤP THẺ...';
-        addLog('NFC', `[ESP32 DUYỆT VÀO] Thẻ [${cardId}] -> Mở cổng vào ô [${slot}] (cmd: ${movement.gateCommandId})`, 'SUCCESS');
+        addLog('NFC', `[CẤP THẺ THÀNH CÔNG] Thẻ [${cardId}] -> Mở cổng vào ô [${slot}] (cmd: ${movement.gateCommandId})`, 'SUCCESS');
+        state.currentStepDescription = `Cấp thẻ [${cardId}] thành công. Xe chuẩn bị tiến vào ô ${slot}...`;
+        const cardPreviewNum = document.getElementById('preview-card-num');
+        if (cardPreviewNum) cardPreviewNum.textContent = cardId;
       }
+
+    } else if (eventName === 'CARD_RECOVERED') {
+      addLog('SYS', `[THU HỒI THẺ] ${payload.message || 'Đã thu hồi thẻ về kho rảnh'}`, 'SUCCESS');
 
     } else if (eventName === 'ENTRY_REQUEST_PENDING') {
       addLog('NFC', `Yêu cầu cấp thẻ xe [${payload.card_id || ''}] đang chờ ESP32 mở cổng...`, 'INFO');

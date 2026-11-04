@@ -37,7 +37,7 @@ export function initMQTT() {
     pending.set(request_id, { command, timer });
 
     // Các lệnh yêu cầu nghiệp vụ đưa về topic requests, lệnh phần cứng gửi vào commands
-    const isRequest = command === 'SCAN_NFC' || command === 'DISPENSE_CARD' || command === 'VEHICLE_CLEARED' || command === 'CONFIRM_PAYMENT' || command === 'CANCEL_PAYMENT';
+    const isRequest = command === 'SCAN_NFC' || command === 'DISPENSE_CARD' || command === 'VEHICLE_CLEARED' || command === 'CONFIRM_PAYMENT' || command === 'CANCEL_PAYMENT' || command === 'RECOVER_CARD';
     const destination = isRequest ? 'hcmus/iot/smartparking/requests' : TOPIC_COMMANDS;
 
     client.publish(destination, JSON.stringify({ ...payload, request_id }), { qos: 0, retain: false }, err => {
@@ -175,7 +175,7 @@ function handleHardwareEvent(data: any) {
 // CÁC HÀM GỬI LỆNH XUỐNG ESP32 (CHỈ GỬI KHI Ở CHẾ ĐỘ PHẦN CỨNG)
 // ==========================================
 
-export function dispatchNFCTap(cardId: string) {
+export function dispatchNFCTap(cardId?: string) {
   if (state.mode === 'SIMULATION') {
     // Chế độ mô phỏng: Xử lý trực tiếp trong ParkingController, không publish broker
     parkingController.tapNfcCardAtGate(cardId);
@@ -183,8 +183,14 @@ export function dispatchNFCTap(cardId: string) {
   }
 
   if (!parkingController.tapNfcCardAtGate(cardId)) return;
-  sendHardwareCommand('SCAN_NFC', { card_id: cardId, direction: 'ENTRY' });
+  sendHardwareCommand('DISPENSE_CARD', { event: 'DISPENSE_REQUEST', direction: 'ENTRY' });
   return;
+}
+
+export function dispatchRecoverCard(cardId?: string) {
+  if (state.mode === 'HARDWARE') {
+    sendHardwareCommand('RECOVER_CARD', { card_id: cardId || 'ALL' });
+  }
 }
 
 export function dispatchResetEmergency() {

@@ -11,8 +11,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 1.1 Đăng ký sự kiện tương tác trực tiếp 3D (Click máy cấp thẻ & trụ trả thẻ cabin)
   city3D.onDispenserClick = () => {
-    const cardId = (document.getElementById('nfc-card-id') as HTMLInputElement)?.value.trim() || 'CARD_VIP_01';
-    dispatchNFCTap(cardId);
+    dispatchNFCTap();
   };
 
   city3D.onExitPostClick = () => {
@@ -108,14 +107,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // BƯỚC 1: Cho xe đến cổng
   btnCarApproach.addEventListener('click', () => {
-    const cardId = nfcInput.value.trim() || 'CARD_VIP_01';
-    parkingController.requestCarApproach(cardId);
+    parkingController.requestCarApproach();
   });
 
-  // BƯỚC 2: Quẹt thẻ vào (Chỉ bấm được khi xe đã dừng trước vạch STOP)
+  // BƯỚC 2: Lấy thẻ RFID tại máy cấp thẻ (Chỉ bấm được khi xe đã dừng trước vạch STOP)
   btnTapNfc.addEventListener('click', () => {
-    const cardId = nfcInput.value.trim() || 'CARD_VIP_01';
-    dispatchNFCTap(cardId);
+    dispatchNFCTap();
   });
 
   // ==========================================

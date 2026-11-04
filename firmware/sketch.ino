@@ -446,10 +446,25 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     lcd.setCursor(0, 0);
     lcd.print("MAY PHAT THE:");
     lcd.setCursor(0, 1);
-    lcd.print("BAI HET CHO! 0/4");
+    if (String(reason) == "HET THE TRONG KHO") {
+      lcd.print("HET THE TRONG KHO");
+    } else {
+      lcd.print("BAI HET CHO! 0/4");
+    }
     digitalWrite(PIN_LED_RED, HIGH);
     tone(PIN_BUZZER, 400, 300);
     Serial.printf("[GATE] Nhận lệnh REJECT_ENTRY: %s\n", reason);
+    accepted = true;
+  } else if (command == "REJECT_EXIT") {
+    const char* reason = doc["reason"] | "THE KHONG HOP LE";
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("CABIN LAN RA:");
+    lcd.setCursor(0, 1);
+    lcd.print("THE KHONG HOP LE");
+    digitalWrite(PIN_LED_RED, HIGH);
+    tone(PIN_BUZZER, 400, 300);
+    Serial.printf("[CABIN EXIT] Nhận lệnh REJECT_EXIT: %s\n", reason);
     accepted = true;
   } else if (command == "SET_EXIT_UID") {
     const char* card = doc["card_id"] | "";
