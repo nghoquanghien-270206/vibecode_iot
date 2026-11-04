@@ -14,11 +14,10 @@ build/
 .pioenvs/
 .piolibdeps/
 
-# Test scripts & Automation (Bỏ qua các file test ngầm)
-tests/
+# Test build outputs & temporary artifacts (Chỉ bỏ qua file build tạm của test)
+tests/.dist/
+tests/tmp/
 web/scripts/
-*.test.ts
-*.test.js
 
 # Logs, OS & Editor files
 *.log

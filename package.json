@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "npm --prefix web run dev",
     "build": "npm --prefix web run build",
-    "preview": "npm --prefix web run preview"
+    "preview": "npm --prefix web run preview",
+    "test": "node tests/run-all-tests.cjs"
   }
 }
