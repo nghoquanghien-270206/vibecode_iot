@@ -26,7 +26,7 @@ Module phục vụ chức năng **W17 (Nhận dạng biển số)** và **W18 (�
    - Cell 3 tự chuẩn hóa nhãn (hỗ trợ YOLO `.txt`, polygon, VOC `.xml`, COCO `.json`), loại ảnh lỗi, chia tập `train/val/test` và vẽ 9 mẫu kiểm tra.
    - Cell 4 huấn luyện `yolo11m.pt` (trên A100/L4) hoặc `yolo11s.pt` (trên T4) với augmentation tối ưu cho hầm xe.
    - Cell 5 & 7 xuất `metrics_summary.json`, `confusion_matrix_normalized.png`, `PR_curve.png`, `F1_curve.png`, `results.png`, và lưới minh họa `e2e_ocr_demo_grid.png` (chèn thẳng vào báo cáo LaTeX & slide).
-   - Cell 9 xuất `best.onnx`, sao lưu lên Google Drive và tải về file `vn_lpr_artifacts.zip`.
+   - Cell 9 xuất `best.onnx` và tự động tải về file `vn_lpr_artifacts.zip` từ ổ đĩa cục bộ của Colab (`/content/`, mặc định **không** yêu cầu gắn Google Drive; nếu muốn sao lưu thêm lên Drive thì tự bật `USE_GOOGLE_DRIVE = True`).
 4. Giải nén `vn_lpr_artifacts.zip` vào thẳng thư mục `d:\1-vibecode_iot\ai\` (bạn sẽ có `ai/weights/best.pt`, `ai/weights/best.onnx` và `ai/report_charts/`).
 
 ---
