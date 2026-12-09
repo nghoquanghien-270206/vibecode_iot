@@ -28,3 +28,11 @@ yarn-error.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Python & AI model cache / large weights
+__pycache__/
+*.py[cod]
+.venv/
+ai/weights/*.pt
+ai/weights/*.onnx
+
