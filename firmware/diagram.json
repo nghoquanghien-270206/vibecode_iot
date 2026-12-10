@@ -1,474 +1,490 @@
 {
   "version": 1,
-  "author": "HCMUS FIT - Smart City Parking IoT",
+  "author": "HCMUS FIT Nhom 10 - Smart Parking Basement IoT V2 (Full main.pdf)",
   "editor": "wokwi",
   "parts": [
-    {"type":"wokwi-led","id":"pump_led","top":220,"left":590,"attrs":{"color":"blue","label":"PUMP WA/WB"}},
-    {"type":"wokwi-resistor","id":"pump_res","top":225,"left":530,"attrs":{"value":"220"}},
     {
       "type": "board-esp32-devkit-c-v4",
       "id": "esp",
       "top": 120,
-      "left": 180,
+      "left": 200,
       "attrs": {}
     },
     {
       "type": "wokwi-lcd1602",
       "id": "lcd",
-      "top": -140,
-      "left": 80,
-      "attrs": {
-        "pins": "i2c"
-      }
+      "top": -180,
+      "left": 100,
+      "attrs": { "pins": "i2c" }
     },
     {
       "type": "wokwi-servo",
-      "id": "servo",
-      "top": -120,
-      "left": 480,
-      "attrs": {}
+      "id": "servo_in",
+      "top": -180,
+      "left": 460,
+      "attrs": { "label": "BARIE VAO (PWM 18)" }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "servo_out",
+      "top": -60,
+      "left": 460,
+      "attrs": { "label": "BARIE RA (PWM 5)" }
     },
     {
       "type": "wokwi-buzzer",
       "id": "buzzer",
-      "top": 0,
-      "left": 490,
-      "attrs": {
-        "hasLocalSound": "true",
-        "volume": "0.5"
-      }
+      "top": -180,
+      "left": -80,
+      "attrs": { "hasLocalSound": "true", "volume": "0.5" }
+    },
+
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "us_a1",
+      "top": -40,
+      "left": -320,
+      "attrs": { "distance": "340" }
     },
     {
-      "type": "wokwi-led",
-      "id": "led_green",
+      "type": "wokwi-hc-sr04",
+      "id": "us_a2",
       "top": 80,
+      "left": -320,
+      "attrs": { "distance": "340" }
+    },
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "us_b1",
+      "top": 200,
+      "left": -320,
+      "attrs": { "distance": "340" }
+    },
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "us_b2",
+      "top": 320,
+      "left": -320,
+      "attrs": { "distance": "340" }
+    },
+
+    {
+      "type": "wokwi-neopixel",
+      "id": "rgb_a1",
+      "top": -20,
+      "left": -120,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-neopixel",
+      "id": "rgb_a2",
+      "top": 100,
+      "left": -120,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-neopixel",
+      "id": "rgb_b1",
+      "top": 220,
+      "left": -120,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-neopixel",
+      "id": "rgb_b2",
+      "top": 340,
+      "left": -120,
+      "attrs": {}
+    },
+
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "us_i1",
+      "top": 460,
+      "left": -320,
+      "attrs": { "distance": "300" }
+    },
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "us_i2",
+      "top": 460,
+      "left": -140,
+      "attrs": { "distance": "300" }
+    },
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "us_o1",
+      "top": 460,
+      "left": 40,
+      "attrs": { "distance": "300" }
+    },
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "us_o2",
+      "top": 460,
+      "left": 220,
+      "attrs": { "distance": "300" }
+    },
+
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "us_w",
+      "top": 60,
+      "left": 640,
+      "attrs": { "distance": "100" }
+    },
+    {
+      "type": "wokwi-gas-sensor",
+      "id": "mq2",
+      "top": 190,
+      "left": 640,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht",
+      "top": 180,
+      "left": 780,
+      "attrs": { "temperature": "28", "humidity": "55" }
+    },
+    {
+      "type": "wokwi-mpu6050",
+      "id": "mpu",
+      "top": 60,
+      "left": 820,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-photoresistor-sensor",
+      "id": "ldr",
+      "top": 330,
+      "left": 640,
+      "attrs": { "lux": "120" }
+    },
+
+    {
+      "type": "wokwi-74hc595",
+      "id": "sr595",
+      "top": 320,
+      "left": 440,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-relay-module",
+      "id": "relay_fire",
+      "top": 450,
+      "left": 460,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-relay-module",
+      "id": "relay_fan",
+      "top": 450,
+      "left": 620,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-relay-module",
+      "id": "relay_drain",
+      "top": 450,
+      "left": 780,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-relay-module",
+      "id": "relay_light",
+      "top": 450,
+      "left": 940,
+      "attrs": {}
+    },
+
+    {
+      "type": "wokwi-led",
+      "id": "led_r1",
+      "top": 580,
       "left": 500,
-      "attrs": {
-        "color": "green",
-        "label": "GATE OPEN"
-      }
+      "attrs": { "color": "red", "label": "R1 PHUN CHAY" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "res_r1",
+      "top": 590,
+      "left": 440,
+      "attrs": { "value": "220" }
     },
     {
       "type": "wokwi-led",
-      "id": "led_red",
-      "top": 140,
-      "left": 500,
-      "attrs": {
-        "color": "red",
-        "label": "FULL / ALARM"
-      }
+      "id": "led_r2",
+      "top": 580,
+      "left": 660,
+      "attrs": { "color": "green", "label": "R2 QUAT HUT" }
     },
     {
-      "type": "wokwi-potentiometer",
-      "id": "mq2_pot",
-      "top": 240,
-      "left": 480,
-      "attrs": {
-        "label": "MQ-2 Gas Analog",
-        "value": "0"
-      }
+      "type": "wokwi-resistor",
+      "id": "res_r2",
+      "top": 590,
+      "left": 600,
+      "attrs": { "value": "220" }
     },
     {
-      "type": "wokwi-pushbutton",
-      "id": "btn_dispenser",
-      "top": 260,
-      "left": -60,
-      "attrs": {
-        "color": "green",
-        "label": "LAY THE - LAN VAO (Pin 17)"
-      }
+      "type": "wokwi-led",
+      "id": "led_r3",
+      "top": 580,
+      "left": 820,
+      "attrs": { "color": "blue", "label": "R3 BOM NGAP" }
     },
     {
-      "type": "wokwi-pushbutton",
-      "id": "btn_nfc",
-      "top": 360,
-      "left": -60,
-      "attrs": {
-        "color": "orange",
-        "label": "QUET THE - CABIN LAN RA (Pin 15)"
-      }
+      "type": "wokwi-resistor",
+      "id": "res_r3",
+      "top": 590,
+      "left": 760,
+      "attrs": { "value": "220" }
     },
     {
-      "type": "wokwi-pushbutton",
-      "id": "btn_s1",
-      "top": 360,
-      "left": 60,
-      "attrs": {
-        "color": "blue",
-        "label": "2. GATE S1 (Pin 13)"
-      }
+      "type": "wokwi-led",
+      "id": "led_r4",
+      "top": 580,
+      "left": 980,
+      "attrs": { "color": "yellow", "label": "R4 DEN KHAN CAP" }
     },
     {
-      "type": "wokwi-pushbutton",
-      "id": "btn_s2",
-      "top": 360,
-      "left": 180,
-      "attrs": {
-        "color": "blue",
-        "label": "3. GATE S2 (Pin 12)"
-      }
+      "type": "wokwi-resistor",
+      "id": "res_r4",
+      "top": 590,
+      "left": 920,
+      "attrs": { "value": "220" }
+    },
+
+    {
+      "type": "wokwi-74hc165",
+      "id": "sr165",
+      "top": 600,
+      "left": 140,
+      "attrs": {}
     },
     {
       "type": "wokwi-pushbutton",
-      "id": "btn_a1",
-      "top": 460,
-      "left": -60,
-      "attrs": {
-        "color": "green",
-        "label": "SLOT A1 (Pin 14)"
-      }
+      "id": "btn_rfid_in",
+      "top": 710,
+      "left": -40,
+      "attrs": { "color": "green", "label": "RF-IN (VAO)" }
     },
     {
       "type": "wokwi-pushbutton",
-      "id": "btn_a2",
-      "top": 460,
-      "left": 60,
-      "attrs": {
-        "color": "green",
-        "label": "SLOT A2 (Pin 27)"
-      }
-    },
-    {
-      "type": "wokwi-pushbutton",
-      "id": "btn_b1",
-      "top": 460,
-      "left": 180,
-      "attrs": {
-        "color": "green",
-        "label": "SLOT B1 (Pin 26)"
-      }
-    },
-    {
-      "type": "wokwi-pushbutton",
-      "id": "btn_b2",
-      "top": 460,
-      "left": 300,
-      "attrs": {
-        "color": "green",
-        "label": "SLOT B2 (Pin 25)"
-      }
+      "id": "btn_rfid_out",
+      "top": 710,
+      "left": 80,
+      "attrs": { "color": "orange", "label": "RF-OUT (RA)" }
     },
     {
       "type": "wokwi-pushbutton",
       "id": "btn_emg",
-      "top": 360,
-      "left": 300,
-      "attrs": {
-        "color": "red",
-        "label": "FIRE ALARM (Pin 33)"
-      }
+      "top": 710,
+      "left": 200,
+      "attrs": { "color": "red", "label": "KHAN CAP" }
     },
     {
       "type": "wokwi-pushbutton",
       "id": "btn_reset",
-      "top": 560,
-      "left": 300,
-      "attrs": {
-        "color": "white",
-        "label": "RESET ALARM (Pin 23)"
-      }
+      "top": 710,
+      "left": 320,
+      "attrs": { "color": "white", "label": "RESET" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "pu_in",
+      "top": 665,
+      "left": -40,
+      "attrs": { "value": "10000" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "pu_out",
+      "top": 665,
+      "left": 80,
+      "attrs": { "value": "10000" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "pu_emg",
+      "top": 665,
+      "left": 200,
+      "attrs": { "value": "10000" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "pu_rst",
+      "top": 665,
+      "left": 320,
+      "attrs": { "value": "10000" }
     }
   ],
   "connections": [
-    ["esp:16", "pump_res:1", "blue", []],
-    ["pump_res:2", "pump_led:A", "blue", []],
-    ["pump_led:C", "esp:GND.1", "black", []],
-    [
-      "esp:TX",
-      "$serialMonitor:RX",
-      "",
-      []
-    ],
-    [
-      "esp:RX",
-      "$serialMonitor:TX",
-      "",
-      []
-    ],
-    [
-      "esp:GND.1",
-      "lcd:GND",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:5V",
-      "lcd:VCC",
-      "red",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:22",
-      "lcd:SCL",
-      "gold",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:21",
-      "lcd:SDA",
-      "cyan",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.1",
-      "servo:GND",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:5V",
-      "servo:V+",
-      "red",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:18",
-      "servo:PWM",
-      "orange",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.1",
-      "buzzer:1",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:19",
-      "buzzer:2",
-      "red",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.1",
-      "led_green:C",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:4",
-      "led_green:A",
-      "green",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.1",
-      "led_red:C",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:2",
-      "led_red:A",
-      "red",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.1",
-      "mq2_pot:GND",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:3V3",
-      "mq2_pot:VCC",
-      "red",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:32",
-      "mq2_pot:SIG",
-      "purple",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.2",
-      "btn_dispenser:1.l",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:17",
-      "btn_dispenser:2.l",
-      "green",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.2",
-      "btn_nfc:1.l",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:15",
-      "btn_nfc:2.l",
-      "orange",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.2",
-      "btn_s1:1.l",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:13",
-      "btn_s1:2.l",
-      "blue",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.2",
-      "btn_s2:1.l",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:12",
-      "btn_s2:2.l",
-      "blue",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.2",
-      "btn_a1:1.l",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:14",
-      "btn_a1:2.l",
-      "green",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.2",
-      "btn_a2:1.l",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:27",
-      "btn_a2:2.l",
-      "green",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.2",
-      "btn_b1:1.l",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:26",
-      "btn_b1:2.l",
-      "green",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.2",
-      "btn_b2:1.l",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:25",
-      "btn_b2:2.l",
-      "green",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.2",
-      "btn_emg:1.l",
-      "black",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:33",
-      "btn_emg:2.l",
-      "red",
-      [
-        "v0"
-      ]
-    ],
-    [
-      "esp:GND.2",
-      "btn_reset:1.l",
-      "black",
-      []
-    ],
-    [
-      "esp:23",
-      "btn_reset:2.l",
-      "white",
-      []
-    ]
+    ["esp:TX", "$serialMonitor:RX", "", []],
+    ["esp:RX", "$serialMonitor:TX", "", []],
+
+    ["esp:GND.1", "lcd:GND", "black", []],
+    ["esp:5V", "lcd:VCC", "red", []],
+    ["esp:21", "lcd:SDA", "cyan", []],
+    ["esp:22", "lcd:SCL", "gold", []],
+
+    ["esp:GND.1", "mpu:GND", "black", []],
+    ["esp:3V3", "mpu:VCC", "red", []],
+    ["esp:21", "mpu:SDA", "cyan", []],
+    ["esp:22", "mpu:SCL", "gold", []],
+
+    ["esp:GND.1", "servo_in:GND", "black", []],
+    ["esp:5V", "servo_in:V+", "red", []],
+    ["esp:18", "servo_in:PWM", "orange", []],
+
+    ["esp:GND.1", "servo_out:GND", "black", []],
+    ["esp:5V", "servo_out:V+", "red", []],
+    ["esp:5", "servo_out:PWM", "orange", []],
+
+    ["esp:GND.1", "buzzer:1", "black", []],
+    ["esp:19", "buzzer:2", "red", []],
+
+    ["esp:23", "rgb_a1:DIN", "magenta", []],
+    ["rgb_a1:DOUT", "rgb_a2:DIN", "magenta", []],
+    ["rgb_a2:DOUT", "rgb_b1:DIN", "magenta", []],
+    ["rgb_b1:DOUT", "rgb_b2:DIN", "magenta", []],
+    ["esp:5V", "rgb_a1:VDD", "red", []],
+    ["esp:5V", "rgb_a2:VDD", "red", []],
+    ["esp:5V", "rgb_b1:VDD", "red", []],
+    ["esp:5V", "rgb_b2:VDD", "red", []],
+    ["esp:GND.2", "rgb_a1:VSS", "black", []],
+    ["esp:GND.2", "rgb_a2:VSS", "black", []],
+    ["esp:GND.2", "rgb_b1:VSS", "black", []],
+    ["esp:GND.2", "rgb_b2:VSS", "black", []],
+
+    ["esp:5V", "mq2:VCC", "red", []],
+    ["esp:GND.1", "mq2:GND", "black", []],
+    ["esp:32", "mq2:AOUT", "purple", []],
+
+    ["esp:3V3", "dht:VCC", "red", []],
+    ["esp:GND.1", "dht:GND", "black", []],
+    ["esp:16", "dht:SDA", "green", []],
+
+    ["esp:3V3", "ldr:VCC", "red", []],
+    ["esp:GND.1", "ldr:GND", "black", []],
+    ["esp:34", "ldr:AO", "yellow", []],
+
+    ["esp:5V", "sr595:VCC", "red", []],
+    ["esp:5V", "sr595:MR", "red", []],
+    ["esp:GND.1", "sr595:GND", "black", []],
+    ["esp:GND.1", "sr595:OE", "black", []],
+    ["esp:4", "sr595:DS", "blue", []],
+    ["esp:2", "sr595:SHCP", "white", []],
+    ["esp:15", "sr595:STCP", "gray", []],
+
+    ["esp:5V", "relay_fire:VCC", "red", []],
+    ["esp:GND.1", "relay_fire:GND", "black", []],
+    ["sr595:Q0", "relay_fire:IN", "red", []],
+    ["esp:5V", "relay_fire:COM", "red", []],
+    ["relay_fire:NO", "res_r1:1", "red", []],
+    ["res_r1:2", "led_r1:A", "red", []],
+    ["led_r1:C", "esp:GND.1", "black", []],
+
+    ["esp:5V", "relay_fan:VCC", "red", []],
+    ["esp:GND.1", "relay_fan:GND", "black", []],
+    ["sr595:Q1", "relay_fan:IN", "green", []],
+    ["esp:5V", "relay_fan:COM", "red", []],
+    ["relay_fan:NO", "res_r2:1", "green", []],
+    ["res_r2:2", "led_r2:A", "green", []],
+    ["led_r2:C", "esp:GND.1", "black", []],
+
+    ["esp:5V", "relay_drain:VCC", "red", []],
+    ["esp:GND.1", "relay_drain:GND", "black", []],
+    ["sr595:Q2", "relay_drain:IN", "blue", []],
+    ["esp:5V", "relay_drain:COM", "red", []],
+    ["relay_drain:NO", "res_r3:1", "blue", []],
+    ["res_r3:2", "led_r3:A", "blue", []],
+    ["led_r3:C", "esp:GND.1", "black", []],
+
+    ["esp:5V", "relay_light:VCC", "red", []],
+    ["esp:GND.1", "relay_light:GND", "black", []],
+    ["sr595:Q3", "relay_light:IN", "yellow", []],
+    ["esp:5V", "relay_light:COM", "red", []],
+    ["relay_light:NO", "res_r4:1", "yellow", []],
+    ["res_r4:2", "led_r4:A", "yellow", []],
+    ["led_r4:C", "esp:GND.1", "black", []],
+
+    ["esp:5V", "us_w:VCC", "red", []],
+    ["esp:GND.1", "us_w:GND", "black", []],
+    ["sr595:Q4", "us_w:TRIG", "cyan", []],
+    ["esp:VP", "us_w:ECHO", "blue", []],
+
+    ["esp:5V", "us_a1:VCC", "red", []],
+    ["esp:GND.2", "us_a1:GND", "black", []],
+    ["sr595:Q4", "us_a1:TRIG", "cyan", []],
+    ["esp:VN", "us_a1:ECHO", "green", []],
+
+    ["esp:5V", "us_a2:VCC", "red", []],
+    ["esp:GND.2", "us_a2:GND", "black", []],
+    ["sr595:Q4", "us_a2:TRIG", "cyan", []],
+    ["esp:14", "us_a2:ECHO", "green", []],
+
+    ["esp:5V", "us_b1:VCC", "red", []],
+    ["esp:GND.2", "us_b1:GND", "black", []],
+    ["sr595:Q4", "us_b1:TRIG", "cyan", []],
+    ["esp:27", "us_b1:ECHO", "green", []],
+
+    ["esp:5V", "us_b2:VCC", "red", []],
+    ["esp:GND.2", "us_b2:GND", "black", []],
+    ["sr595:Q4", "us_b2:TRIG", "cyan", []],
+    ["esp:26", "us_b2:ECHO", "green", []],
+
+    ["esp:5V", "us_i1:VCC", "red", []],
+    ["esp:GND.2", "us_i1:GND", "black", []],
+    ["sr595:Q4", "us_i1:TRIG", "cyan", []],
+    ["esp:25", "us_i1:ECHO", "orange", []],
+
+    ["esp:5V", "us_i2:VCC", "red", []],
+    ["esp:GND.2", "us_i2:GND", "black", []],
+    ["sr595:Q4", "us_i2:TRIG", "cyan", []],
+    ["esp:33", "us_i2:ECHO", "orange", []],
+
+    ["esp:5V", "us_o1:VCC", "red", []],
+    ["esp:GND.2", "us_o1:GND", "black", []],
+    ["sr595:Q4", "us_o1:TRIG", "cyan", []],
+    ["esp:13", "us_o1:ECHO", "purple", []],
+
+    ["esp:5V", "us_o2:VCC", "red", []],
+    ["esp:GND.2", "us_o2:GND", "black", []],
+    ["sr595:Q4", "us_o2:TRIG", "cyan", []],
+    ["esp:12", "us_o2:ECHO", "purple", []],
+
+    ["esp:3V3", "sr165:VCC", "red", []],
+    ["esp:3V3", "sr165:DS", "red", []],
+    ["esp:3V3", "sr165:D4", "red", []],
+    ["esp:3V3", "sr165:D5", "red", []],
+    ["esp:3V3", "sr165:D6", "red", []],
+    ["esp:3V3", "sr165:D7", "red", []],
+    ["esp:GND.2", "sr165:GND", "black", []],
+    ["esp:GND.2", "sr165:CE", "black", []],
+    ["esp:17", "sr165:PL", "yellow", []],
+    ["esp:2", "sr165:CP", "white", []],
+    ["esp:35", "sr165:Q7", "violet", []],
+
+    ["esp:3V3", "pu_in:1", "red", []],
+    ["pu_in:2", "sr165:D0", "green", []],
+    ["sr165:D0", "btn_rfid_in:2.l", "green", []],
+    ["btn_rfid_in:1.l", "esp:GND.2", "black", []],
+
+    ["esp:3V3", "pu_out:1", "red", []],
+    ["pu_out:2", "sr165:D1", "orange", []],
+    ["sr165:D1", "btn_rfid_out:2.l", "orange", []],
+    ["btn_rfid_out:1.l", "esp:GND.2", "black", []],
+
+    ["esp:3V3", "pu_emg:1", "red", []],
+    ["pu_emg:2", "sr165:D2", "red", []],
+    ["sr165:D2", "btn_emg:2.l", "red", []],
+    ["btn_emg:1.l", "esp:GND.2", "black", []],
+
+    ["esp:3V3", "pu_rst:1", "red", []],
+    ["pu_rst:2", "sr165:D3", "white", []],
+    ["sr165:D3", "btn_reset:2.l", "white", []],
+    ["btn_reset:1.l", "esp:GND.2", "black", []]
   ],
   "dependencies": {}
 }

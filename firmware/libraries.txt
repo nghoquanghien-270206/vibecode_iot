@@ -2,3 +2,7 @@ PubSubClient
 LiquidCrystal I2C
 ESP32Servo
 ArduinoJson
+DHT sensor library
+Adafruit Unified Sensor
+Adafruit MPU6050
+Adafruit NeoPixel
