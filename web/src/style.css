@@ -632,6 +632,15 @@ body, html {
   color: var(--danger);
 }
 
+.btn-slot-select.is-locked {
+  border-color: rgba(250, 204, 21, 0.7);
+  background: rgba(250, 204, 21, 0.12);
+}
+
+.btn-slot-select.is-locked .slot-tag {
+  color: #facc15;
+}
+
 /* RIGHT PANEL: RATES & EMERGENCY TESTS */
 .rate-callout {
   background: #0f1420;
@@ -691,6 +700,95 @@ body, html {
 .btn-danger-outline:hover {
   background: rgba(239, 68, 68, 0.2);
   border-color: var(--danger);
+}
+
+.btn-warn-outline {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+}
+.btn-warn-outline:hover {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: var(--warning);
+}
+
+.btn-info-outline {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #38bdf8;
+}
+.btn-info-outline:hover {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: var(--primary-accent);
+}
+
+.relay-pill-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.relay-pill {
+  background: #0d121d;
+  border: 1px solid #242e42;
+  border-radius: 5px;
+  padding: 5px 7px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-secondary);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.relay-pill span {
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.relay-pill.relay-btn {
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.relay-pill.relay-btn:hover {
+  border-color: var(--primary-accent);
+}
+
+.relay-pill.active-danger {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.7);
+  color: #fca5a5;
+}
+.relay-pill.active-danger span { color: #f87171; }
+
+.relay-pill.active-warn {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.7);
+  color: #fde68a;
+}
+.relay-pill.active-warn span { color: #fbbf24; }
+
+.relay-pill.active-info {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.7);
+  color: #bae6fd;
+}
+.relay-pill.active-info span { color: #38bdf8; }
+
+.relay-pill.active-success {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.7);
+  color: #a7f3d0;
+}
+.relay-pill.active-success span { color: #34d399; }
+
+.ack-meta {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .test-sub-actions {

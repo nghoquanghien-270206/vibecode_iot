@@ -68,20 +68,38 @@
       <div class="hud-status-bar">
         <div class="status-pill" id="pill-slots">
           <span class="status-indicator ind-green" id="dot-slots"></span>
-          <span class="pill-title">CHỖ TRỐNG</span>
-          <span class="pill-data" id="val-slots">4 / 4 KHẢ DỤNG</span>
+          <span class="pill-title">CHỖ</span>
+          <span class="pill-data" id="val-slots">4 / 4</span>
         </div>
 
         <div class="status-pill" id="pill-gate">
           <span class="status-indicator ind-slate" id="dot-gate"></span>
-          <span class="pill-title">CỔNG BARIE</span>
-          <span class="pill-data" id="val-gate">ĐÓNG (0°)</span>
+          <span class="pill-title">BARIE V/R</span>
+          <span class="pill-data" id="val-gate">0° / 0°</span>
         </div>
 
         <div class="status-pill" id="pill-mq2">
           <span class="status-indicator ind-slate" id="dot-mq2"></span>
-          <span class="pill-title">KHÓI MQ-2</span>
-          <span class="pill-data" id="val-mq2">120 ADC</span>
+          <span class="pill-title">MQ-2</span>
+          <span class="pill-data" id="val-mq2">120</span>
+        </div>
+
+        <div class="status-pill" id="pill-dht" title="Nhiệt độ & Độ ẩm DHT22">
+          <span class="status-indicator ind-slate" id="dot-dht"></span>
+          <span class="pill-title">DHT22</span>
+          <span class="pill-data" id="val-dht">28°C</span>
+        </div>
+
+        <div class="status-pill" id="pill-water" title="Mực nước hố ga HC-SR04 (US-W)">
+          <span class="status-indicator ind-slate" id="dot-water"></span>
+          <span class="pill-title">NƯỚC</span>
+          <span class="pill-data" id="val-water">0 cm</span>
+        </div>
+
+        <div class="status-pill" id="pill-lux" title="Độ rọi ánh sáng LDR">
+          <span class="status-indicator ind-slate" id="dot-lux"></span>
+          <span class="pill-title">SÁNG</span>
+          <span class="pill-data" id="val-lux">120 lx</span>
         </div>
       </div>
 
@@ -259,6 +277,10 @@
               </svg>
               <span>5. Đã thu tiền và nhận lại thẻ</span>
             </button>
+
+            <button id="btn-toggle-lock-slot" class="btn btn-sub" title="Khóa / Mở khóa bảo trì ô đang chọn (W05 / LED Vàng)">
+              <span>🔧 Khóa / Mở bảo trì ô đang chọn</span>
+            </button>
           </div>
         </div>
       </div>
@@ -283,24 +305,42 @@
           <p>10 phút đầu <strong>miễn phí</strong> • Kế tiếp: <strong>25.000 VNĐ / giờ</strong></p>
         </div>
 
-        <!-- Khối Chẩn Đoán & Kiểm Thử Khẩn Cấp -->
+        <!-- Trạng thái 4 Relay Control Output (74HC595) -->
+        <div class="emergency-test-box">
+          <div class="box-title">CONTROL OUTPUT • 4 RELAY & INTERLOCK</div>
+          <div class="relay-pill-grid">
+            <div class="relay-pill" id="relay-pill-r1" title="Relay 1: Bơm phun chữa cháy (H1-H4)">R1 Cháy: <span>OFF</span></div>
+            <button class="relay-pill relay-btn" id="relay-pill-r2" title="Click để bật/tắt Relay 2: Quạt hút khí thải">R2 Quạt: <span>OFF</span></button>
+            <button class="relay-pill relay-btn" id="relay-pill-r3" title="Click để bật/tắt Relay 3: Bơm thoát nước ngập">R3 Bơm: <span>OFF</span></button>
+            <button class="relay-pill relay-btn" id="relay-pill-r4" title="Click để bật/tắt Relay 4: Đèn khẩn cấp EXIT">R4 Đèn: <span>OFF</span></button>
+          </div>
+          <div id="ack-status-bar" class="ack-meta">ACK gần nhất: Sẵn sàng</div>
+        </div>
+
+        <!-- Khối Chẩn Đoán & Kiểm Thử Khẩn Cấp (5 Kịch bản Main PDF) -->
         <div class="emergency-test-box">
           <div class="box-title">CHẨN ĐOÁN & THỬ NGHIỆM AN TOÀN</div>
           <div class="test-btn-grid">
-            <button id="btn-test-fire" class="btn btn-danger-outline" title="Kích hoạt báo cháy giả lập (Mở toang Barie 90° & Hú còi)">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>
-              </svg>
-              <span>Test Lửa</span>
+            <button id="btn-test-fire" class="btn btn-danger-outline" title="Cháy thật (MQ-2 + DHT22 ≥ 55°C): Mở 2 Barie + Bơm R1 + Còi">
+              <span>🔥 Test Cháy (R1)</span>
             </button>
 
-            <button id="btn-test-gas" class="btn btn-danger-outline" title="Kích hoạt nồng độ khói gas MQ-2 vượt 500 ADC">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
-              </svg>
-              <span>Test Gas MQ-2</span>
+            <button id="btn-test-gas" class="btn btn-warn-outline" title="Sensor Fusion: MQ-2 cao, nhiệt bình thường -> Chỉ bật Quạt hút R2, KHÔNG phun nước">
+              <span>💨 Khí thải (R2)</span>
+            </button>
+
+            <button id="btn-test-flood" class="btn btn-info-outline" title="Ngập lụt cấp 2 (≥45 cm): Khóa Barie Vào, Mở Barie Ra, Bơm R3 + Dâng nước 3D">
+              <span>🌊 Ngập L2 (R3)</span>
+            </button>
+
+            <button id="btn-test-impact" class="btn btn-danger-outline" title="Va chạm MPU6050 (>2.5g): Đóng băng Barie, Rung trụ, Kích Camera AI">
+              <span>💥 Va chạm MPU</span>
             </button>
           </div>
+
+          <button id="btn-test-dark" class="btn btn-sub" title="Mất điện chiếu sáng (LDR < 20 lux): Làm tối hầm & bật Đèn khẩn cấp R4">
+            <span>🌙 Test Mất điện / Hầm tối (LDR → Đèn R4)</span>
+          </button>
 
           <div class="test-sub-actions">
             <button id="btn-cancel-alarm" class="btn btn-sub" title="Khôi phục trạng thái vận hành an toàn">
