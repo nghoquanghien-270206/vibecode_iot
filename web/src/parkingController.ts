@@ -21,9 +21,10 @@ export interface VehicleMovementState {
   slotReleased?: boolean;
   turnId?: string;
   gateCommandId?: string;
+  preApprovedEntry?: boolean;
 
-  // Animation lấy thẻ / trả thẻ tài xế
-  interactionStage?: 'IDLE' | 'WINDOW_DOWN' | 'REACHING' | 'PRESSING' | 'DISPENSING' | 'TAKING' | 'RETRACTING' | 'WINDOW_UP' | 'REJECT_RETRACT';
+  // Animation quét thẻ RFID vào / ra tại đảo Cabin
+  interactionStage?: 'IDLE' | 'WINDOW_DOWN' | 'REACHING' | 'TAKING' | 'RETRACTING' | 'WINDOW_UP' | 'REJECT_RETRACT';
   interactionTimer?: number;
   windowProgress: number;     // 0 = đóng kính, 1 = hạ kính hoàn toàn
   armProgress: number;        // 0 = trong xe, 1 = vươn ra máy/trụ
@@ -69,7 +70,7 @@ export class ParkingController {
     }
 
     if (state.freeSlots <= 0) {
-      addLog('NFC', 'Bãi xe hiện tại đã hết chỗ (0/4). Xe sẽ bị từ chối tại máy phát thẻ.', 'WARNING');
+      addLog('NFC', 'Bãi xe hiện tại đã hết chỗ (0/4). Xe sẽ bị từ chối tại đầu đọc RF-IN.', 'WARNING');
     }
 
     const vehicleId = `VEH_${this.movementIdCounter++}`;
@@ -108,8 +109,8 @@ export class ParkingController {
     this.activeMovements.set(vehicleId, movement);
     state.activeVehicles = Array.from(this.activeMovements.values()).map((m) => m.entity);
     state.currentStepDescription = cardId
-      ? `Xe [${cardId}] đang di chuyển vào bãi, chuẩn bị dừng trước vạch STOP cạnh máy cấp thẻ RFID...`
-      : 'Xe đang di chuyển vào bãi, chuẩn bị dừng trước vạch STOP cạnh máy cấp thẻ RFID...';
+      ? `Xe [${cardId}] đang đi thẳng làn vào (phải), chuẩn bị dừng trước vạch STOP tại đầu đọc RF-IN...`
+      : 'Xe đang đi thẳng làn vào (phải), chuẩn bị dừng trước vạch STOP tại đầu đọc RF-IN...';
     
     addLog('SYS', cardId ? `Xe [${cardId}] xuất phát tiếp cận cổng bãi xe...` : 'Xe xuất phát tiếp cận cổng bãi xe...', 'INFO');
     notifyStateChange();
@@ -163,10 +164,10 @@ export class ParkingController {
     if (state.freeSlots <= 0) {
       movement.entity.phase = 'REJECTED';
       movement.interactionStage = 'WINDOW_DOWN';
-      state.dispenserState.status = 'PRESSING';
-      state.dispenserState.message = 'ĐANG KIỂM TRA CHỖ...';
-      state.currentStepDescription = `[TỪ CHỐI] BÃI ĐÃ ĐẦY (0/4). Máy không thể cấp thẻ cho xe!`;
-      addLog('NFC', `[TỪ CHỐI] Bãi xe đã kín chỗ (0/4)! Máy phát thẻ từ chối cấp thẻ, cổng khóa.`, 'DANGER');
+      state.dispenserState.status = 'REJECTED';
+      state.dispenserState.message = 'HẾT CHỖ (0/4)';
+      state.currentStepDescription = `[TỪ CHỐI] BÃI ĐÃ ĐẦY (0/4). Cổng RF-IN không thể cấp lượt cho xe!`;
+      addLog('NFC', `[TỪ CHỐI] Bãi xe đã kín chỗ (0/4)! Đầu đọc RF-IN từ chối, cổng khóa.`, 'DANGER');
       notifyStateChange();
       return false;
     }
@@ -178,7 +179,7 @@ export class ParkingController {
     if (!targetSlot) {
       movement.entity.phase = 'REJECTED';
       movement.interactionStage = 'WINDOW_DOWN';
-      state.dispenserState.status = 'PRESSING';
+      state.dispenserState.status = 'REJECTED';
       state.dispenserState.message = 'HẾT Ô KHẢ DỤNG';
       return false;
     }
@@ -186,11 +187,11 @@ export class ParkingController {
     state.slots[targetSlot] = 'APPROACHING';
     movement.entity.targetSlot = targetSlot;
     movement.interactionStage = 'WINDOW_DOWN';
-    state.dispenserState.status = 'PRESSING';
-    state.dispenserState.message = 'ĐANG CẤP THẺ...';
+    state.dispenserState.status = 'CARD_READY';
+    state.dispenserState.message = 'ĐANG QUÉT THẺ RF-IN...';
 
-    addLog('NFC', `Cấp thẻ [${assignedCard}] thành công -> Cấp quyền vào ô [${targetSlot}]. Tài xế đang lấy thẻ RFID...`, 'SUCCESS');
-    state.currentStepDescription = `Cấp thẻ [${assignedCard}] thành công. Tài xế đang lấy thẻ và chuẩn bị vào ô ${targetSlot}...`;
+    addLog('NFC', `Quét thẻ RF-IN [${assignedCard}] thành công -> Cấp quyền vào ô [${targetSlot}].`, 'SUCCESS');
+    state.currentStepDescription = `Quét thẻ [${assignedCard}] thành công. Xe chuẩn bị qua Barie vào ô ${targetSlot}...`;
     notifyStateChange();
     return true;
   }
@@ -428,8 +429,8 @@ export class ParkingController {
     state.relays.fan = true;
     state.relays.firePump = false;
     state.sprinklerActive = false;
-    addLog('ALARM', `⚠️ [SENSOR FUSION] MQ-2 cao (${mq2} ADC) nhưng nhiệt độ bình thường (${tempC.toFixed(1)}°C) -> Bật Quạt hút R2, KHÔNG phun nước chữa cháy!`, 'WARNING');
-    state.currentStepDescription = `⚠️ Cảnh báo khí thải/gas (${mq2} ADC, ${tempC.toFixed(1)}°C): Quạt hút thông gió R2 đang chạy (chống báo cháy giả).`;
+    addLog('ALARM', `⚠️ [SENSOR FUSION] MQ-2 cao (${mq2} ppm) nhưng nhiệt độ bình thường (${tempC.toFixed(1)}°C) -> Bật Quạt hút R2, KHÔNG phun nước chữa cháy!`, 'WARNING');
+    state.currentStepDescription = `⚠️ Cảnh báo khí thải/gas (${mq2} ppm, ${tempC.toFixed(1)}°C): Quạt hút thông gió R2 đang chạy (chống báo cháy giả).`;
     notifyStateChange();
   }
 
@@ -504,11 +505,11 @@ export class ParkingController {
     return true;
   }
 
-  public resetEmergency(): boolean {
+  public resetEmergency(fromHardwareSync: boolean = false): boolean {
     const hasAnyAlert = state.emergency || state.fireAlert || state.gasAlert || state.floodLevel > 0 || state.impactAlert || state.darkAlert;
     if (!hasAnyAlert) return false;
 
-    if (state.mode === 'HARDWARE' && state.fireAlert && state.mq2Value >= 500) {
+    if (!fromHardwareSync && state.mode === 'HARDWARE' && state.fireAlert && state.mq2Value >= 500) {
       addLog('ALARM', 'Không thể hủy báo động: Nồng độ khói gas MQ-2 phần cứng vẫn vượt ngưỡng nguy hiểm!', 'WARNING');
       return false;
     }
@@ -518,10 +519,12 @@ export class ParkingController {
     state.fireAlert = false;
     state.gasAlert = false;
     state.floodLevel = 0;
-    state.waterLevelCm = 0;
+    if (!fromHardwareSync) {
+      state.waterLevelCm = 0;
+      state.impactG = 1.0;
+      state.tiltDeg = 0;
+    }
     state.impactAlert = false;
-    state.impactG = 1.0;
-    state.tiltDeg = 0;
     state.sprinklerActive = false;
     state.relays.firePump = false;
     state.relays.fan = false;
@@ -531,6 +534,8 @@ export class ParkingController {
       state.tempC = 28.0;
       state.darkAlert = false;
       state.lux = 120;
+    } else if (state.lux >= 20) {
+      state.darkAlert = false;
     }
     state.relays.emgLight = state.darkAlert;
     state.emergencyReason = '';
@@ -585,11 +590,16 @@ export class ParkingController {
         movement.gateCommandId = String(payload.gate_command_id || payload.commandId || payload.request_id || '');
         state.slots[slot] = 'APPROACHING';
         movement.entity.targetSlot = slot;
-        movement.interactionStage = 'WINDOW_DOWN';
-        state.dispenserState.status = 'PRESSING';
-        state.dispenserState.message = 'ĐANG CẤP THẺ...';
-        addLog('NFC', `[CẤP THẺ THÀNH CÔNG] Thẻ [${cardId}] -> Mở cổng vào ô [${slot}] (cmd: ${movement.gateCommandId})`, 'SUCCESS');
-        state.currentStepDescription = `Cấp thẻ [${cardId}] thành công. Xe chuẩn bị tiến vào ô ${slot}...`;
+        state.dispenserState.status = 'CARD_READY';
+        state.dispenserState.message = 'ĐÃ DUYỆT RF-IN';
+        if (movement.entity.phase === 'WAITING_FOR_NFC') {
+          movement.interactionStage = 'WINDOW_DOWN';
+        } else {
+          // Xe vừa được tạo tự động khi bấm nút RF-IN trên Wokwi: chạy thẳng tới cổng rồi mới quét thẻ & qua barie
+          movement.preApprovedEntry = true;
+        }
+        addLog('NFC', `[RF-IN ĐƯỢC DUYỆT] Nhân viên quét & đưa thẻ [${cardId}] -> Mở cổng vào ô [${slot}] (cmd: ${movement.gateCommandId})`, 'SUCCESS');
+        state.currentStepDescription = `Nhân viên Cabin đã quét & đưa thẻ [${cardId}] cho tài xế -> Mở Barie làn vào, xe tiến vào ô ${slot}...`;
         if (typeof document !== 'undefined') {
           const cardPreviewNum = document.getElementById('preview-card-num');
           if (cardPreviewNum) cardPreviewNum.textContent = cardId;
@@ -660,7 +670,7 @@ export class ParkingController {
       if (payload.turn_id) this.currentCabinTurnId = payload.turn_id;
       state.exitTotemState.message = `CƯỚC: ${fee.toLocaleString('vi-VN')} Đ`;
       addLog('BILL', `[TÍNH PHÍ] Thẻ [${payload.card_id}] • Cước: ${fee.toLocaleString('vi-VN')} VNĐ (Lượt: ${payload.turn_id || ''})`, 'INFO');
-      state.currentStepDescription = `Đã quét thẻ ra. Phí: ${fee.toLocaleString('vi-VN')} đ. Bấm "Xác nhận thu phí" trên Web/Dashboard để mở barie.`;
+      state.currentStepDescription = `Đã quét thẻ ra. Phí: ${fee.toLocaleString('vi-VN')} đ. Xác nhận thu phí trên Node-RED Dashboard để mở barie.`;
 
     } else if (eventName === 'EXIT_PAYMENT_CONFIRMED') {
       addLog('BILL', `[ĐÃ THU TIỀN] Thẻ [${payload.card_id}] • Đã xác nhận thu phí (Lượt: ${payload.turn_id || ''}) -> Đang mở Barie...`, 'SUCCESS');
@@ -685,24 +695,40 @@ export class ParkingController {
       }
 
     } else if (eventName === 'BARRIER_OPENED') {
-      const lane = (payload.lane === 'IN' || payload.lane === 'OUT') ? payload.lane : 'BOTH';
+      const rawLane = String(payload.lane || payload.direction || '').toUpperCase();
+      const lane: 'IN' | 'OUT' | 'BOTH' =
+        rawLane === 'IN' || rawLane === 'ENTRY' ? 'IN' :
+        rawLane === 'OUT' || rawLane === 'EXIT' ? 'OUT' : 'BOTH';
       this.openBarrier(lane);
     } else if (eventName === 'BARRIER_CLOSED') {
-      const lane = (payload.lane === 'IN' || payload.lane === 'OUT') ? payload.lane : 'BOTH';
+      const rawLane = String(payload.lane || payload.direction || '').toUpperCase();
+      const lane: 'IN' | 'OUT' | 'BOTH' =
+        rawLane === 'IN' || rawLane === 'ENTRY' ? 'IN' :
+        rawLane === 'OUT' || rawLane === 'EXIT' ? 'OUT' : 'BOTH';
       this.closeBarrier(lane);
       if (lane !== 'IN' && this.pendingExitAssignment) {
         this.pendingExitAssignment = null;
         this.currentCabinTurnId = '';
       }
     } else if (eventName === 'EMERGENCY_ALERT') {
-      state.relays.firePump = true;
-      state.relays.emgLight = true;
-      this.triggerEmergency('HARDWARE', payload.cause || 'Cháy thật (Sensor Fusion MQ-2 + DHT22)');
+      const scenario = String(payload.scenario || 'FIRE').toUpperCase();
+      if (scenario === 'FLOOD_L2') {
+        this.triggerFlood(2, typeof payload.water_level_cm === 'number' ? payload.water_level_cm : Math.max(state.waterLevelCm, 50));
+      } else if (scenario === 'IMPACT') {
+        this.triggerImpact(
+          typeof payload.impact_g === 'number' ? payload.impact_g : Math.max(state.impactG, 3.0),
+          typeof payload.tilt_deg === 'number' ? payload.tilt_deg : Math.max(state.tiltDeg, 25)
+        );
+      } else {
+        state.relays.firePump = true;
+        state.relays.emgLight = true;
+        this.triggerEmergency('HARDWARE', payload.cause || 'Cháy thật (Sensor Fusion MQ-2 + DHT22)');
+      }
     } else if (eventName === 'EMERGENCY_RESOLVED') {
-      this.resetEmergency();
+      this.resetEmergency(true);
     } else if (eventName === 'GAS_WARNING') {
       this.triggerGasWarning(
-        typeof payload.mq2_value === 'number' ? payload.mq2_value : Math.max(state.mq2Value, 580),
+        typeof payload.mq2_val === 'number' ? payload.mq2_val : (typeof payload.mq2_value === 'number' ? payload.mq2_value : Math.max(state.mq2Value, 580)),
         typeof payload.temp_c === 'number' ? payload.temp_c : state.tempC
       );
     } else if (eventName === 'GAS_CLEARED') {
@@ -719,7 +745,7 @@ export class ParkingController {
       state.relays.drainPump = false;
       addLog('SENSOR', 'Mực nước hầm đã rút an toàn (< 10 cm). Tắt bơm thoát nước R3.', 'SUCCESS');
       if (state.emergency && !state.fireAlert && !state.impactAlert) {
-        this.resetEmergency();
+        this.resetEmergency(true);
       }
     } else if (eventName === 'IMPACT_ALERT') {
       this.triggerImpact(
@@ -728,6 +754,8 @@ export class ParkingController {
       );
     } else if (eventName === 'DARK_ALERT') {
       this.setDarkMode(payload.dark !== false, typeof payload.lux === 'number' ? payload.lux : 8);
+    } else if (eventName === 'DARK_CLEARED') {
+      this.setDarkMode(false, typeof payload.lux === 'number' ? payload.lux : 120);
     } else if (eventName === 'SLOT_LOCK_UPDATED') {
       const slot = payload.slot_id as SlotId;
       if (['A1', 'A2', 'B1', 'B2'].includes(slot)) {
@@ -860,12 +888,12 @@ export class ParkingController {
             soundFx.playNfcReject();
             move.interactionStage = 'REJECT_RETRACT';
           } else {
-            // Chạm mặt nút bấm và giữ đủ lâu để người xem thấy rõ thao tác
-            state.dispenserState.status = 'PRESSING';
-            state.dispenserState.message = 'ĐANG BẤM NÚT LẤY THẺ...';
-            soundFx.playGateBeep();
-            move.interactionStage = 'PRESSING';
-            move.interactionTimer = 0.65;
+            // Quét/nhận thẻ trực tiếp tại đầu đọc RF-IN gắn đảo Cabin (không có máy phát thẻ tự động)
+            state.dispenserState.status = 'CARD_READY';
+            state.dispenserState.message = 'ĐANG QUÉT THẺ RF-IN...';
+            soundFx.playNfcSuccess();
+            move.interactionStage = 'TAKING';
+            move.interactionTimer = 0.55;
           }
         } else {
           // Làn ra: đưa thẻ chạm đúng mặt đầu đọc sát cabin
@@ -873,35 +901,13 @@ export class ParkingController {
           state.exitTotemState.message = 'ĐANG QUÉT THẺ...';
           soundFx.playNfcSuccess();
           move.interactionStage = 'TAKING';
-          move.interactionTimer = 0.70;
+          move.interactionTimer = 0.65;
         }
-      }
-    } else if (stage === 'PRESSING') {
-      // Giữ bàn tay tiếp xúc mặt nút xanh trong 0.65s
-      move.interactionTimer = (move.interactionTimer || 0) - dt;
-      if (move.interactionTimer <= 0) {
-        state.dispenserState.status = 'DISPENSING';
-        state.dispenserState.message = 'ĐANG CẤP THẺ...';
-        move.interactionStage = 'DISPENSING';
-        move.cardSlideProgress = 0;
-      }
-    } else if (stage === 'DISPENSING') {
-      // Thẻ RFID trượt ra từ khe nhả. Tay vẫn giữ gần nút, chưa hạ xuống khe
-      move.cardSlideProgress = Math.min(1, move.cardSlideProgress + dt * 2.2);
-      state.dispenserState.cardSlide = move.cardSlideProgress;
-      if (move.cardSlideProgress >= 1) {
-        state.dispenserState.status = 'CARD_READY';
-        state.dispenserState.message = 'XIN MỜI NHẬN THẺ';
-        soundFx.playNfcSuccess();
-        move.interactionStage = 'TAKING';
-        move.interactionTimer = 0.70;
       }
     } else if (stage === 'TAKING') {
       if (move.direction === 'ENTRY') {
-        // Chỉ sau khi thẻ nhả hoàn toàn mới hạ tay từ nút xuống khe nhận thẻ
-        move.slotTargetProgress = Math.min(1, move.slotTargetProgress + dt * 2.8);
         move.interactionTimer = (move.interactionTimer || 0) - dt;
-        if (move.slotTargetProgress >= 0.75 && !move.cardHeldByDriver) {
+        if (!move.cardHeldByDriver) {
           move.cardHeldByDriver = true;
           state.dispenserState.cardSlide = 0;
           if (state.mode === 'HARDWARE') {
@@ -917,7 +923,7 @@ export class ParkingController {
         }
         if (move.interactionTimer <= 0) {
           state.dispenserState.status = 'IDLE';
-          state.dispenserState.message = 'ĐÃ LẤY THẺ THÀNH CÔNG';
+          state.dispenserState.message = 'ĐÃ QUÉT THẺ RF-IN';
           move.interactionStage = 'RETRACTING';
         }
       } else {
@@ -992,7 +998,10 @@ export class ParkingController {
         move.shiftTimer -= dt;
         if (move.shiftTimer <= 0) {
           entity.phase = 'DRIVING_TO_EXIT';
-          move.trajectory = KinematicsEngine.generateDriveToExitTrajectory(move.currentPos);
+          move.trajectory = KinematicsEngine.generateDriveToExitTrajectory({
+            ...move.currentPos,
+            heading: move.currentHeading
+          });
           move.currentDist = 0;
           move.steerAngle = 0;
           state.currentStepDescription = `Xe [${entity.cardId}] đã vào số tiến (D), đang di chuyển tới cổng xuất bãi...`;
@@ -1103,10 +1112,20 @@ export class ParkingController {
       entity.phase = 'WAITING_FOR_NFC';
       move.currentSpeed = 0;
       move.steerAngle = 0;
-      state.dispenserState.status = 'IDLE';
-      state.dispenserState.message = 'BẤM NÚT ĐỂ LẤY THẺ';
-      state.currentStepDescription = `Xe [${entity.cardId}] đã dừng tại máy cấp thẻ RFID làn vào. Nhấn "Lấy thẻ RFID" (hoặc bấm nút trên máy).`;
-      addLog('GATE', `Xe [${entity.cardId}] đã dừng trước vạch STOP cạnh máy cấp thẻ RFID. Chờ lấy thẻ...`, 'INFO');
+      if (move.preApprovedEntry) {
+        move.preApprovedEntry = false;
+        move.interactionStage = 'WINDOW_DOWN';
+        state.dispenserState.status = 'CARD_READY';
+        state.dispenserState.message = 'ĐÃ QUÉT THẺ CABIN';
+        state.currentStepDescription = `Nhân viên Cabin đưa thẻ [${entity.cardId}] cho tài xế, đang mở Barie vào ô ${entity.targetSlot}...`;
+      } else {
+        state.dispenserState.status = 'IDLE';
+        state.dispenserState.message = 'CHỜ NHÂN VIÊN QUÉT RF-IN';
+        state.currentStepDescription = state.mode === 'HARDWARE'
+          ? `Xe đã dừng trước cổng vào cạnh Cabin bảo vệ. Click đầu đọc RF-IN trên Wokwi -> Tap thẻ để nhân viên quét, đưa thẻ và mở Barie.`
+          : `Xe [${entity.cardId}] đã dừng cạnh Cabin bảo vệ. Bấm "Quét thẻ RFID vào" để đưa thẻ và mở Barie.`;
+        addLog('GATE', `Xe [${entity.cardId}] đã dừng trước vạch STOP cạnh cửa sổ Cabin làn vào.`, 'INFO');
+      }
       notifyStateChange();
 
     } else if (entity.phase === 'PASSING_GATE') {

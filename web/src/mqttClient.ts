@@ -130,6 +130,10 @@ export function initMQTT() {
 function handleHardwareStatus(data: any) {
   if (state.mode !== 'HARDWARE') return;
 
+  const prevGasAlert = state.gasAlert;
+  const prevFloodLevel = state.floodLevel;
+  const prevDarkAlert = state.darkAlert;
+
   // Cập nhật các cảm biến môi trường & an toàn
   if (typeof data.mq2_value === 'number') state.mq2Value = data.mq2_value;
   if (typeof data.temp_c === 'number') state.tempC = data.temp_c;
@@ -158,6 +162,42 @@ function handleHardwareStatus(data: any) {
         state.slotDistancesCm[id] = data.slot_distances_cm[id];
       }
     });
+  }
+
+  if (data.gate_sensors && typeof data.gate_sensors === 'object') {
+    const gs = data.gate_sensors;
+    if (typeof gs.us_i1 === 'number') state.gateSensors.usI1 = gs.us_i1;
+    if (typeof gs.us_i2 === 'number') state.gateSensors.usI2 = gs.us_i2;
+    if (typeof gs.us_o1 === 'number') state.gateSensors.usO1 = gs.us_o1;
+    if (typeof gs.us_o2 === 'number') state.gateSensors.usO2 = gs.us_o2;
+    if (typeof gs.in_obstacle === 'boolean') state.gateSensors.inObstacle = gs.in_obstacle;
+    if (typeof gs.out_obstacle === 'boolean') state.gateSensors.outObstacle = gs.out_obstacle;
+  }
+
+  // Đồng bộ trạng thái khẩn cấp TRƯỚC khi đồng bộ góc barie để không bị kẹt cờ emergency cũ
+  if (typeof data.emergency === 'boolean') {
+    if (data.emergency && !state.emergency) {
+      if (data.flood_level >= 2 && !data.fire_alert) {
+        parkingController.triggerFlood(2, data.water_level_cm ?? 50);
+      } else if (data.impact_alert && !data.fire_alert) {
+        parkingController.triggerImpact(data.impact_g ?? 3.0, data.tilt_deg ?? 25);
+      } else {
+        parkingController.triggerEmergency('HARDWARE', data.emergency_cause || 'ESP32 phát hiện cháy thật (MQ-2 + DHT22) / nút nhấn khẩn cấp');
+      }
+    } else if (!data.emergency && state.emergency) {
+      parkingController.resetEmergency(true);
+    }
+  }
+
+  // Đồng bộ các cảnh báo mức vàng (Gas / Ngập cấp 1 / Hầm tối) từ telemetry Wokwi
+  if (state.gasAlert && !prevGasAlert && !state.fireAlert) {
+    parkingController.triggerGasWarning(state.mq2Value, state.tempC);
+  }
+  if (state.floodLevel === 1 && prevFloodLevel === 0) {
+    parkingController.triggerFlood(1, state.waterLevelCm);
+  }
+  if (state.darkAlert !== prevDarkAlert) {
+    parkingController.setDarkMode(state.darkAlert, state.lux);
   }
 
   // Ở CHẾ ĐỘ PHẦN CỨNG: Đồng bộ trạng thái chỗ trống & 2 Barie độc lập từ vi điều khiển
@@ -189,20 +229,6 @@ function handleHardwareStatus(data: any) {
       state.barrierState = 'CLOSING';
       state.barrierInState = 'CLOSING';
       state.barrierOutState = 'CLOSING';
-    }
-  }
-
-  if (typeof data.emergency === 'boolean') {
-    if (data.emergency && !state.emergency) {
-      if (data.flood_level >= 2) {
-        parkingController.triggerFlood(2, data.water_level_cm ?? 50);
-      } else if (data.impact_alert) {
-        parkingController.triggerImpact(data.impact_g ?? 3.0, data.tilt_deg ?? 25);
-      } else {
-        parkingController.triggerEmergency('HARDWARE', 'ESP32 phát hiện cháy thật (MQ-2 + DHT22) / nút nhấn khẩn cấp');
-      }
-    } else if (!data.emergency && state.emergency && state.emergencySource === 'HARDWARE') {
-      parkingController.resetEmergency();
     }
   }
 
@@ -304,7 +330,8 @@ export function dispatchManualGate(lane: 'IN' | 'OUT', action: 'OPEN' | 'CLOSE')
     if (action === 'OPEN') parkingController.openBarrier(lane);
     else parkingController.closeBarrier(lane);
   } else {
-    sendHardwareCommand('MANUAL_GATE', { lane, action });
+    const dir = lane === 'IN' ? 'ENTRY' : 'EXIT';
+    sendHardwareCommand('MANUAL_GATE', { lane: dir, direction: dir, action });
   }
 }
 export function dispatchToggleRelay(relay: 'FAN' | 'DRAIN' | 'LIGHT') {
@@ -320,6 +347,6 @@ export function dispatchToggleRelay(relay: 'FAN' | 'DRAIN' | 'LIGHT') {
       DRAIN: { cmd: 'SET_DRAIN_PUMP', on: !state.relays.drainPump },
       LIGHT: { cmd: 'SET_EMG_LIGHT', on: !state.relays.emgLight }
     }[relay];
-    sendHardwareCommand(map.cmd, { state: map.on });
+    sendHardwareCommand(map.cmd, { on: map.on, state: map.on });
   }
 }

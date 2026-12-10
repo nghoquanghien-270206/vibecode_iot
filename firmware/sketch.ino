@@ -8,13 +8,16 @@
 #include <Adafruit_MPU6050.h>
 #include <Adafruit_Sensor.h>
 #include <Adafruit_NeoPixel.h>
+#include <SPI.h>
+#include <MFRC522.h>
 #include <math.h>
 
 // =========================================================================
-// ĐỒ ÁN MÔ PHỎNG HỆ THỐNG IoT QUẢN LÝ HẦM ĐỖ XE (SMART PARKING V2)
+// ĐỒ ÁN MÔ PHỎNG HỆ THỐNG IoT QUẢN LÝ HẦM ĐỖ XE (SMART PARKING V3)
 // KHOA CÔNG NGHỆ THÔNG TIN - ĐH KHOA HỌC TỰ NHIÊN ĐHQG-HCM (PHY00007)
 // Đồng bộ đầy đủ Báo cáo cập nhật sau vấn đáp giữa kỳ (main.pdf):
-// - 9 Siêu âm HC-SR04 (4 ô A1-B2 lọc 0.3s, 4 cổng US-I1/I2/O1/O2, 1 hố ga US-W)
+// - 2 Đầu đọc thẻ thật MFRC522 SPI riêng cho Làn Vào (RF-IN) & Làn Ra (RF-OUT)
+// - 9 Siêu âm HC-SR04 (3 pha TRIG trên 74HC595 Q4/Q5/Q6 -> 3 kênh ECHO qua cổng OR)
 // - 4 Cụm cảm biến khẩn cấp: MQ-2 + DHT22 (Sensor Fusion), US-W (Ngập 2 cấp),
 //   MPU6050 I2C 0x68 (Va chạm trụ barie), LDR (Mất chiếu sáng hầm)
 // - 2 Servo Barie độc lập (Vào/Ra), 4 LED RGB NeoPixel (Xanh/Đỏ/Vàng)
@@ -33,62 +36,70 @@ const char* TOPIC_EVENTS   = "hcmus/iot/smartparking/events";
 const char* TOPIC_COMMANDS = "hcmus/iot/smartparking/commands";
 const char* TOPIC_REQUESTS = "hcmus/iot/smartparking/requests";
 
-// 2. Bản đồ chân GPIO chuẩn (khớp 100% firmware/diagram.json)
+// 2. Bản đồ chân GPIO chuẩn (khớp 100% firmware/diagram.json V3)
 const int PIN_I2C_SDA     = 21; // LCD1602 (0x27) + MPU6050 (0x68)
 const int PIN_I2C_SCL     = 22;
-const int PIN_SERVO_IN    = 18; // Barie Làn Vào (PWM 50Hz)
-const int PIN_SERVO_OUT   = 5;  // Barie Làn Ra (PWM 50Hz)
-const int PIN_BUZZER      = 19; // Còi hú PWM tone()
-const int PIN_NEOPIXEL    = 23; // 4 LED RGB cho 4 ô A1..B2
+const int PIN_SPI_SCK     = 18; // Bus SPI chung cho 2 đầu đọc MFRC522
+const int PIN_SPI_MISO    = 19;
+const int PIN_SPI_MOSI    = 23;
+const int PIN_RFID_IN_SS  = 5;  // SDA/CS đầu đọc RF-IN (Làn Vào)
+const int PIN_RFID_OUT_SS = 17; // SDA/CS đầu đọc RF-OUT (Làn Ra)
+
+const int PIN_SERVO_IN    = 25; // Barie Làn Vào (PWM 50Hz)
+const int PIN_SERVO_OUT   = 26; // Barie Làn Ra (PWM 50Hz)
+const int PIN_BUZZER      = 27; // Còi hú PWM tone()
+const int PIN_NEOPIXEL    = 14; // 4 LED RGB cho 4 ô A1..B2
 
 const int PIN_MQ2_AO      = 32; // Cảm biến khí/khói MQ-2 (ADC1)
 const int PIN_LDR_AO      = 34; // Quang trở LDR (ADC1, input-only)
 const int PIN_DHT22       = 16; // Cảm biến nhiệt độ & độ ẩm DHT22
 
-// Shift Register 74HC595 (Q0: R1 Phun cháy, Q1: R2 Quạt hút, Q2: R3 Bơm ngập, Q3: R4 Đèn KC, Q4: Shared TRIG)
+// Shift Register 74HC595 (Q0..Q3: R1..R4 Relay, Q4..Q6: 3 pha TRIG siêu âm)
 const int PIN_595_DS      = 4;
-const int PIN_SR_CLK      = 2;  // Dùng chung chân Clock cho 74HC595 (SHCP) & 74HC165 (CP)
+const int PIN_SR_CLK      = 2;
 const int PIN_595_LATCH   = 15;
 
-// Shift Register 74HC165 (D0: RF-IN, D1: RF-OUT, D2: EMERGENCY, D3: RESET)
-const int PIN_165_PL      = 17;
-const int PIN_165_Q7      = 35; // Input-only
+// 2 Nút nhấn vật lý trực tiếp (INPUT_PULLUP, nhấn = LOW)
+const int PIN_BTN_EMG     = 33; // Nút KHẨN CẤP
+const int PIN_BTN_RESET   = 13; // Nút RESET AN TOÀN
 
-// 9 chân ECHO của 9 cảm biến siêu âm HC-SR04 (đo đồng thời bằng ngắt ngoài không chặn)
+// 9 cảm biến siêu âm HC-SR04 quét 3 pha TRIG (Q4/Q5/Q6) qua 3 kênh ECHO gom cổng OR
 enum UltrasonicIdx {
-  US_W = 0,  // Hố ga đo mực nước (GPIO36 / VP)
-  US_A1,     // Ô đỗ A1 (GPIO39 / VN)
-  US_A2,     // Ô đỗ A2 (GPIO14)
-  US_B1,     // Ô đỗ B1 (GPIO27)
-  US_B2,     // Ô đỗ B2 (GPIO26)
-  US_I1,     // Trước barie vào (GPIO25)
-  US_I2,     // Sau barie vào (GPIO33)
-  US_O1,     // Trước barie ra (GPIO13)
-  US_O2,     // Sau barie ra (GPIO12)
+  US_W = 0,  // Hố ga đo mực nước (Pha 0, Ch2)
+  US_A1,     // Ô đỗ A1 (Pha 0, Ch0)
+  US_A2,     // Ô đỗ A2 (Pha 1, Ch0)
+  US_B1,     // Ô đỗ B1 (Pha 0, Ch1)
+  US_B2,     // Ô đỗ B2 (Pha 1, Ch1)
+  US_I1,     // Trước barie vào (Pha 1, Ch2)
+  US_I2,     // Sau barie vào (Pha 2, Ch1)
+  US_O1,     // Trước barie ra (Pha 2, Ch0)
+  US_O2,     // Sau barie ra (Pha 2, Ch2)
   US_COUNT
 };
-const int US_ECHO_PINS[US_COUNT] = { 36, 39, 14, 27, 26, 25, 33, 13, 12 };
+const int ECHO_CH_PINS[3] = { 36, 39, 35 }; // Ch0: Trái/VP, Ch1: Phải/VN, Ch2: Cổng & Hố ga/GPIO35
+const uint8_t US_PHASE_MAP[3][3] = {
+  { US_A1, US_B1, US_W  }, // Pha 0 (Q4)
+  { US_A2, US_B2, US_I1 }, // Pha 1 (Q5)
+  { US_O1, US_I2, US_O2 }  // Pha 2 (Q6)
+};
 
-volatile uint32_t usStartUs[US_COUNT]    = {0};
-volatile uint32_t usDurationUs[US_COUNT] = {0};
-volatile bool     usUpdated[US_COUNT]    = {false};
+volatile uint32_t chStartUs[3]    = { 0, 0, 0 };
+volatile uint32_t chDurationUs[3] = { 0, 0, 0 };
+volatile bool     chUpdated[3]    = { false, false, false };
+uint8_t           activeUsPhase   = 0;
 float             usDistanceCm[US_COUNT] = { 100.0f, 340.0f, 340.0f, 340.0f, 340.0f, 300.0f, 300.0f, 300.0f, 300.0f };
 
-#define DEFINE_US_ISR(IDX) void IRAM_ATTR usIsr_##IDX() { \
-  if (digitalRead(US_ECHO_PINS[IDX]) == HIGH) { usStartUs[IDX] = micros(); } \
-  else { uint32_t d = micros() - usStartUs[IDX]; if (d > 50 && d < 30000) { usDurationUs[IDX] = d; usUpdated[IDX] = true; } } \
+#define DEFINE_CH_ISR(CH) void IRAM_ATTR usChIsr_##CH() { \
+  if (digitalRead(ECHO_CH_PINS[CH]) == HIGH) { chStartUs[CH] = micros(); } \
+  else { uint32_t d = micros() - chStartUs[CH]; if (d > 50 && d < 30000) { chDurationUs[CH] = d; chUpdated[CH] = true; } } \
 }
-DEFINE_US_ISR(0)
-DEFINE_US_ISR(1)
-DEFINE_US_ISR(2)
-DEFINE_US_ISR(3)
-DEFINE_US_ISR(4)
-DEFINE_US_ISR(5)
-DEFINE_US_ISR(6)
-DEFINE_US_ISR(7)
-DEFINE_US_ISR(8)
+DEFINE_CH_ISR(0)
+DEFINE_CH_ISR(1)
+DEFINE_CH_ISR(2)
 
 // 3. Đối tượng ngoại vi
+MFRC522 rfidIn(PIN_RFID_IN_SS, MFRC522::UNUSED_PIN);
+MFRC522 rfidOut(PIN_RFID_OUT_SS, MFRC522::UNUSED_PIN);
 LiquidCrystal_I2C lcd(0x27, 16, 2);
 Servo servoIn;
 Servo servoOut;
@@ -153,7 +164,7 @@ GateChannel gateOut = { true,  false, false, GATE_IDLE, 0, 0, false, false, fals
 const unsigned long GATE_MAX_TIMEOUT = 15000;
 
 // 7. Trạng thái 4 cụm cảm biến khẩn cấp & 4 kênh Relay (Control Output)
-int   mq2Value       = 120;
+int   mq2Value       = 100;
 float tempC          = 28.0f;
 float humidityPct    = 55.0f;
 float waterLevelCm   = 0.0f;
@@ -196,27 +207,46 @@ uint64_t lastTurnAssignedTimestamp = 0;
 unsigned long exitUidAssignedTime = 0;
 const unsigned long EXIT_UID_TIMEOUT = 120000;
 
-// 9. Debounce & Hold Lockout cho 4 nút trên 74HC165
-bool btnLastRead[4] = { true, true, true, true };
-bool btnPressed[4]  = { false, false, false, false };
-unsigned long btnDebounceTime[4] = { 0, 0, 0, 0 };
+// 9. Debounce & Hold Lockout cho 2 nút vật lý (0: KHẨN CẤP, 1: RESET) + Chống đọc lặp MFRC522
+bool btnLastRead[2] = { true, true };
+bool btnPressed[2]  = { false, false };
+unsigned long btnDebounceTime[2] = { 0, 0 };
 const unsigned long DEBOUNCE_DELAY = 50;
+
+unsigned long lastRfidPollMs = 0;
+unsigned long lastRfidInMs   = 0;
+unsigned long lastRfidOutMs  = 0;
+const unsigned long RFID_COOLDOWN_MS = 1500;
 
 // 10. Non-blocking Timers
 unsigned long lastUsTriggerMs    = 0;
 unsigned long lastEnvReadMs      = 0;
 unsigned long lastStatusPubMs    = 0;
+unsigned long lastFastPubMs      = 0;
 unsigned long lastReconnectMs    = 0;
 unsigned long lastBuzzerToggleMs = 0;
 bool buzzerToneHigh = false;
+bool statusDirty = false;
 const unsigned long PUBLISH_INTERVAL = 1500;
+const unsigned long FAST_PUB_MIN_MS  = 250;
+
+// Lưu vết thay đổi cảm biến để đẩy telemetry tức thì khi người dùng tương tác trên Wokwi
+int   lastPubMq2       = -1;
+float lastPubTemp      = -99.0f;
+float lastPubWater     = -99.0f;
+float lastPubLux       = -99.0f;
+float lastPubImpactG   = -99.0f;
+float lastPubTiltDeg   = -99.0f;
+bool  lastPubGateInObs = false;
+bool  lastPubGateOutObs= false;
+bool  testFloodLevel1  = false;
 
 // Khai báo trước
 void publishStatus();
 void publishEvent(const char* eventName, const char* cause = "", const char* extraKey = nullptr, const char* extraVal = nullptr);
 
 // =========================================================================
-// GIAO TIẾP SHIFT REGISTER 74HC595 (4 RELAY + SHARED TRIG) & 74HC165 (4 NÚT)
+// GIAO TIẾP SHIFT REGISTER 74HC595 (4 RELAY + 3 PHA TRIG SIÊU ÂM Q4..Q6)
 // =========================================================================
 
 void write595(uint8_t value) {
@@ -232,33 +262,16 @@ void updateRelaysHardware() {
   if (relayFan)   bits |= (1 << 1); // Q1: Relay 2 Quạt hút
   if (relayDrain) bits |= (1 << 2); // Q2: Relay 3 Bơm thoát nước
   if (relayLight) bits |= (1 << 3); // Q3: Relay 4 Đèn khẩn cấp
-  // Giữ Q4 = 0 (TRIG idle LOW)
+  // Giữ Q4..Q6 = 0 (TRIG idle LOW)
   write595(bits);
 }
 
-void triggerAllUltrasonics() {
+void triggerUltrasonicPhase(uint8_t phase) {
   uint8_t base = sr595State & 0x0F;
-  write595(base | (1 << 4)); // Q4 HIGH
+  uint8_t trigBit = (uint8_t)(1 << (4 + (phase % 3)));
+  write595(base | trigBit); // Q4/Q5/Q6 HIGH
   delayMicroseconds(12);
-  write595(base);            // Q4 LOW
-}
-
-uint8_t read165Buttons() {
-  digitalWrite(PIN_165_PL, LOW);
-  delayMicroseconds(5);
-  digitalWrite(PIN_165_PL, HIGH);
-
-  uint8_t data = 0;
-  for (int i = 7; i >= 0; --i) {
-    if (digitalRead(PIN_165_Q7) == HIGH) {
-      data |= (1 << i);
-    }
-    digitalWrite(PIN_SR_CLK, HIGH);
-    delayMicroseconds(2);
-    digitalWrite(PIN_SR_CLK, LOW);
-    delayMicroseconds(2);
-  }
-  return data; // Bit 0: RF-IN, Bit 1: RF-OUT, Bit 2: EMG, Bit 3: RESET (active LOW)
+  write595(base);           // LOW
 }
 
 // =========================================================================
@@ -354,15 +367,17 @@ void openGate(GateChannel& g, const char* reason, bool manualHold = false) {
   StaticJsonDocument<256> doc;
   doc["event"] = "BARRIER_OPENED";
   doc["direction"] = g.isExit ? "EXIT" : "ENTRY";
+  doc["lane"] = g.isExit ? "OUT" : "IN";
   doc["reason"] = reason;
   doc["free_slots"] = computeFreeSlots();
   doc["timestamp"] = millis();
   char buf[256];
   serializeJson(doc, buf);
   mqttClient.publish(TOPIC_EVENTS, buf);
+  statusDirty = true;
 }
 
-bool closeGate(GateChannel& g, bool passageConfirmed = false, bool forceForFloodEntry = false) {
+bool closeGate(GateChannel& g, bool passageConfirmed = false, bool forceForFloodEntry = false, const char* closeReason = nullptr) {
   if (!g.isOpen && !forceForFloodEntry) return true;
 
   // Mức 1 & Mức 2 Interlock chống kẹp / khẩn cấp
@@ -392,7 +407,9 @@ bool closeGate(GateChannel& g, bool passageConfirmed = false, bool forceForFlood
     doc["passage_confirmed"] = passageConfirmed;
     doc["gate_command_id"] = g.commandId;
     if (g.turnId.length() > 0) doc["turn_id"] = g.turnId;
+    if (closeReason && closeReason[0]) doc["reason"] = closeReason;
     doc["direction"] = g.isExit ? "EXIT" : "ENTRY";
+    doc["lane"] = g.isExit ? "OUT" : "IN";
     doc["timestamp"] = millis();
     char buf[320];
     serializeJson(doc, buf);
@@ -405,6 +422,7 @@ bool closeGate(GateChannel& g, bool passageConfirmed = false, bool forceForFlood
     }
     g.commandId = "";
     g.turnId = "";
+    statusDirty = true;
   }
   return true;
 }
@@ -453,12 +471,15 @@ void evaluateEmergencyAndRelays(bool emgBtnPressed) {
     fireAlert = true;
     gasAlert = false;
   } else if (!fireAlert) {
-    // Chỉ khi MQ-2 cao và nhiệt độ < 45°C -> khí thải/gas -> chỉ bật Quạt hút R2, KHÔNG phun nước!
-    gasAlert = (mq2High && tempC < cfgTempGasMaxC);
+    // Khí thải/gas cao nhưng nhiệt độ chưa đạt ngưỡng cháy (< 55°C) -> bật Quạt hút R2, KHÔNG phun nước!
+    gasAlert = (mq2High && tempC < cfgTempFireC);
   }
 
   // 2) Kịch bản 1 — Ngập lụt 2 cấp (HC-SR04 US-W) + Hysteresis
-  float effectiveWater = testFloodLatched ? max(waterLevelCm, cfgFloodL2Cm + 5.0f) : waterLevelCm;
+  float effectiveWater = waterLevelCm;
+  if (testFloodLatched) {
+    effectiveWater = max(waterLevelCm, testFloodLevel1 ? (cfgFloodL1Cm + 5.0f) : (cfgFloodL2Cm + 5.0f));
+  }
   if (effectiveWater >= cfgFloodL2Cm) {
     floodLevel = 2;
     drainHysteresisOn = true;
@@ -504,8 +525,8 @@ void evaluateEmergencyAndRelays(bool emgBtnPressed) {
     currentExitTurnId = "";
     gateIn.commandId = "";
     gateOut.commandId = "";
-    servoIn.write(90);  gateIn.isOpen = true;
-    servoOut.write(90); gateOut.isOpen = true;
+    servoIn.write(90);  gateIn.isOpen = true;  gateIn.openTime = millis();
+    servoOut.write(90); gateOut.isOpen = true; gateOut.openTime = millis();
     publishEvent("EMERGENCY_ALERT", emergencyCause.c_str(), "scenario", "FIRE");
     updateIdleLcd();
     publishStatus();
@@ -513,6 +534,10 @@ void evaluateEmergencyAndRelays(bool emgBtnPressed) {
 
   if (gasAlert && !prevGas && !fireAlert) {
     publishEvent("GAS_WARNING", "KHI_THAI_CAO_BAT_QUAT_R2", "scenario", "GAS");
+    updateIdleLcd();
+    publishStatus();
+  } else if (!gasAlert && prevGas && !fireAlert) {
+    publishEvent("GAS_CLEARED", "KHI_THAI_AN_TOAN_TAT_QUAT_R2", "scenario", "GAS");
     updateIdleLcd();
     publishStatus();
   }
@@ -523,9 +548,19 @@ void evaluateEmergencyAndRelays(bool emgBtnPressed) {
     } else if (floodLevel == 2) {
       // Ngập Cấp 2: Khóa barie vào (nếu không cháy & không vướng xe), Mở toang barie ra thoát hiểm!
       if (!fireAlert) closeGate(gateIn, false, true);
-      servoOut.write(90); gateOut.isOpen = true;
+      servoOut.write(90); gateOut.isOpen = true; gateOut.openTime = millis();
       publishEvent("EMERGENCY_FLOOD", emergencyCause.c_str(), "scenario", "FLOOD_L2");
       publishEvent("EMERGENCY_ALERT", emergencyCause.c_str(), "scenario", "FLOOD_L2");
+    } else if (floodLevel == 0 && prevFlood > 0) {
+      publishEvent("FLOOD_CLEARED", "NUOC_RUT_DUOI_10CM_TAT_BOM_R3", "scenario", "FLOOD");
+      if (prevFlood == 2 && !fireAlert && !impactAlert) {
+        if (gateOut.isOpen && !gateOut.manualHoldOpen && !isGateOutObstacle()) {
+          closeGate(gateOut, false, false, "EMERGENCY_RESET");
+        }
+        noTone(PIN_BUZZER);
+        digitalWrite(PIN_BUZZER, LOW);
+        publishEvent("EMERGENCY_RESOLVED", "NUOC_RUT_AN_TOAN_KHOI_PHUC");
+      }
     }
     updateIdleLcd();
     publishStatus();
@@ -542,11 +577,17 @@ void evaluateEmergencyAndRelays(bool emgBtnPressed) {
   if (darkAlert && !prevDark) {
     publishEvent("DARK_ALERT", "MAT_CHIEU_SANG_HAM_TOI_R4", "scenario", "DARK");
     publishStatus();
+  } else if (!darkAlert && prevDark) {
+    publishEvent("DARK_CLEARED", "ANH_SANG_PHUC_HOI", "scenario", "DARK");
+    publishStatus();
   }
 }
 
 bool tryResetEmergency(String& rejectReason, bool emgBtnStillHeld) {
-  if (!isEmergency && !gasAlert && floodLevel == 0 && !darkAlert) {
+  bool hadAnyAlert = isEmergency || fireAlert || gasAlert || floodLevel > 0 || darkAlert ||
+                     testFireLatched || testGasLatched || testFloodLatched || testImpactLatched || testDarkLatched;
+  if (!hadAnyAlert) {
+    rejectReason = "HE_THONG_DANG_AN_TOAN";
     return true;
   }
   // Kiểm tra các cảm biến vật lý thực tế đã hạ về ngưỡng an toàn chưa (K15)
@@ -572,20 +613,23 @@ bool tryResetEmergency(String& rejectReason, bool emgBtnStillHeld) {
   }
 
   // An toàn -> Hủy toàn bộ chốt báo động & khôi phục
+  bool wasFireOrFlood = fireAlert || (floodLevel == 2);
   fireAlert = false;
   gasAlert = false;
   floodLevel = 0;
   impactAlert = false;
-  darkAlert = (luxValue < cfgLuxThreshold);
-  isEmergency = false;
-  emergencyCause = "";
-
   testFireLatched = false;
   testGasLatched = false;
   testFloodLatched = false;
+  testFloodLevel1 = false;
   testImpactLatched = false;
   testDarkLatched = false;
   drainHysteresisOn = false;
+
+  darkAlert = (luxValue < cfgLuxThreshold);
+  isEmergency = false;
+  emergencyCause = "";
+  buzzerMuted = false;
 
   relayFire = false;
   relayFan = manualFanOn;
@@ -596,6 +640,16 @@ bool tryResetEmergency(String& rejectReason, bool emgBtnStillHeld) {
   noTone(PIN_BUZZER);
   digitalWrite(PIN_BUZZER, LOW);
 
+  // Tự đóng lại hai barie về 0° nếu đang mở do báo động và không có vật cản siêu âm
+  if (wasFireOrFlood) {
+    if (gateIn.isOpen && !gateIn.manualHoldOpen && !isGateInObstacle()) {
+      closeGate(gateIn, false, false, "EMERGENCY_RESET");
+    }
+    if (gateOut.isOpen && !gateOut.manualHoldOpen && !isGateOutObstacle()) {
+      closeGate(gateOut, false, false, "EMERGENCY_RESET");
+    }
+  }
+
   publishEvent("EMERGENCY_RESOLVED", "AN_TOAN_KHOI_PHUC");
   updateIdleLcd();
   publishStatus();
@@ -603,10 +657,32 @@ bool tryResetEmergency(String& rejectReason, bool emgBtnStillHeld) {
 }
 
 // =========================================================================
-// XỬ LÝ NÚT RFID VÀO (D0) & CABIN RA (D1)
+// ĐỌC 2 ĐẦU ĐỌC THẺ THẬT MFRC522 RIÊNG BIỆT: RF-IN (SS=5) & RF-OUT (SS=17)
 // =========================================================================
 
-void handleRfidInPress() {
+String readRfidUidHex(MFRC522& reader) {
+  if (!reader.PICC_IsNewCardPresent()) return "";
+  if (!reader.PICC_ReadCardSerial()) return "";
+  String uid = "";
+  for (byte i = 0; i < reader.uid.size; i++) {
+    if (reader.uid.uidByte[i] < 0x10) uid += "0";
+    uid += String(reader.uid.uidByte[i], HEX);
+  }
+  uid.toUpperCase();
+  reader.PICC_HaltA();
+  reader.PCD_StopCrypto1();
+  return uid;
+}
+
+String mapUidToCardId(const String& uidHex) {
+  if (uidHex == "01020304") return "CARD_VIP_01"; // Blue Card (Wokwi)
+  if (uidHex == "11223344") return "CARD_CAR_02"; // Green Card
+  if (uidHex == "55667788") return "CARD_CAR_03"; // Yellow Card
+  if (uidHex == "AABBCCDD") return "CARD_CAR_04"; // Red Card
+  return "";
+}
+
+void handleRfidInScan(const String& uidHex) {
   if (fireAlert || impactAlert || floodLevel == 2) {
     showLcd("TU CHOI VAO!", floodLevel == 2 ? "NGAP HAM CAP 2" : "DANG KHAN CAP");
     tone(PIN_BUZZER, 400, 200);
@@ -614,27 +690,31 @@ void handleRfidInPress() {
   }
   if (gateIn.isOpen) return;
 
+  String mappedCard = mapUidToCardId(uidHex);
   String reqId = "disp-" + String(millis());
-  showLcd("RF-IN LAN VAO:", "XIN CAP THE...");
+  showLcd("RF-IN:" + uidHex.substring(0, 8), mappedCard.length() > 0 ? mappedCard : "XIN CAP LUOT...");
   tone(PIN_BUZZER, 1200, 80);
+  Serial.printf("[RF-IN] Quet the UID=%s -> card=%s\n", uidHex.c_str(), mappedCard.length() > 0 ? mappedCard.c_str() : "AUTO");
 
   if (!mqttClient.connected()) {
     showLcd("LOI BROKER!", "MAT KET NOI");
     return;
   }
 
-  StaticJsonDocument<256> doc;
+  StaticJsonDocument<320> doc;
   doc["event"] = "DISPENSE_REQUEST";
   doc["command"] = "DISPENSE_CARD";
   doc["direction"] = "ENTRY";
+  doc["rfid_uid"] = uidHex;
+  if (mappedCard.length() > 0) doc["card_id"] = mappedCard;
   doc["request_id"] = reqId;
   doc["timestamp"] = millis();
-  char buf[256];
+  char buf[320];
   serializeJson(doc, buf);
   mqttClient.publish(TOPIC_REQUESTS, buf);
 }
 
-void handleRfidOutPress() {
+void handleRfidOutScan(const String& uidHex) {
   if (fireAlert || impactAlert) return;
   if (gateOut.isOpen) return;
 
@@ -652,21 +732,33 @@ void handleRfidOutPress() {
     return;
   }
 
+  String scannedCard = mapUidToCardId(uidHex);
+  if (scannedCard.length() > 0 && scannedCard != currentExitUid) {
+    showLcd("SAI THE XE RA!", "CAN:" + currentExitUid.substring(0, 11));
+    tone(PIN_BUZZER, 400, 250);
+    Serial.printf("[RF-OUT] Tu choi: quet UID=%s (%s) khong khop xe ra %s\n",
+                  uidHex.c_str(), scannedCard.c_str(), currentExitUid.c_str());
+    return;
+  }
+
   String reqId = "exit-" + String(millis());
-  showLcd("QUET THE RA:", currentExitUid);
+  showLcd("RF-OUT:" + uidHex.substring(0, 8), currentExitUid);
   tone(PIN_BUZZER, 1800, 100);
+  Serial.printf("[RF-OUT] Quet the ra UID=%s -> card=%s, turn=%s\n",
+                uidHex.c_str(), currentExitUid.c_str(), currentExitTurnId.c_str());
 
   if (!mqttClient.connected()) return;
 
-  StaticJsonDocument<256> doc;
+  StaticJsonDocument<320> doc;
   doc["command"] = "SCAN_NFC";
   doc["event"] = "CARD_SWIPE_EXIT";
   doc["card_id"] = currentExitUid;
+  doc["rfid_uid"] = uidHex;
   doc["turn_id"] = currentExitTurnId;
   doc["direction"] = "EXIT";
   doc["request_id"] = reqId;
   doc["timestamp"] = millis();
-  char buf[256];
+  char buf[320];
   serializeJson(doc, buf);
   mqttClient.publish(TOPIC_REQUESTS, buf);
 }
@@ -809,8 +901,10 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
   }
   // 5) PANEL CONTROL OUTPUT TỪ XA (Bảng 3 main.pdf — Interlock + COMMAND_ACK)
   else if (command == "MANUAL_GATE") {
-    const String lane   = String(doc["lane"] | doc["direction"] | "ENTRY");
-    const String action = String(doc["action"] | "OPEN");
+    String lane = String(doc["lane"] | doc["direction"] | "ENTRY");
+    lane.toUpperCase();
+    String action = String(doc["action"] | "OPEN");
+    action.toUpperCase();
 
     auto applyLane = [&](GateChannel& g) -> bool {
       if (action == "OPEN") {
@@ -824,7 +918,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
         if (g.isExit && floodLevel == 2) { ackReason = "INTERLOCK_FLOOD_L2_EXIT_OPEN"; return false; }
         bool obs = g.isExit ? isGateOutObstacle() : isGateInObstacle();
         if (obs) { ackReason = "INTERLOCK_OBSTACLE_UNDER_BARRIER"; return false; }
-        closeGate(g, false);
+        closeGate(g, false, false, "MANUAL_CLOSE");
         return true;
       }
     };
@@ -833,14 +927,14 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
       bool ok1 = applyLane(gateIn);
       bool ok2 = applyLane(gateOut);
       accepted = ok1 && ok2;
-    } else if (lane == "EXIT") {
+    } else if (lane == "EXIT" || lane == "OUT") {
       accepted = applyLane(gateOut);
     } else {
       accepted = applyLane(gateIn);
     }
   }
   else if (command == "SET_FAN") {
-    bool reqOn = doc["on"] | false;
+    bool reqOn = doc.containsKey("on") ? (bool)doc["on"] : (bool)(doc["state"] | false);
     bool mq2High = (mq2Value >= cfgMq2Threshold) || testGasLatched;
     if (!reqOn && mq2High) {
       accepted = false;
@@ -850,10 +944,11 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
       relayFan = manualFanOn || gasAlert;
       updateRelaysHardware();
       accepted = true;
+      ackReason = reqOn ? "RELAY_2_FAN_ON" : "RELAY_2_FAN_OFF";
     }
   }
   else if (command == "SET_DRAIN_PUMP") {
-    bool reqOn = doc["on"] | false;
+    bool reqOn = doc.containsKey("on") ? (bool)doc["on"] : (bool)(doc["state"] | false);
     if (!reqOn && (waterLevelCm >= cfgFloodL1Cm || testFloodLatched)) {
       accepted = false;
       ackReason = "INTERLOCK_FLOOD_ACTIVE";
@@ -863,10 +958,11 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
       relayDrain = manualDrainOn || drainHysteresisOn;
       updateRelaysHardware();
       accepted = true;
+      ackReason = reqOn ? "RELAY_3_DRAIN_ON" : "RELAY_3_DRAIN_OFF";
     }
   }
   else if (command == "SET_EMG_LIGHT") {
-    bool reqOn = doc["on"] | false;
+    bool reqOn = doc.containsKey("on") ? (bool)doc["on"] : (bool)(doc["state"] | false);
     if (!reqOn && (isEmergency || darkAlert)) {
       accepted = false;
       ackReason = "INTERLOCK_EMERGENCY_OR_DARK";
@@ -875,11 +971,12 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
       relayLight = manualLightOn || isEmergency || darkAlert;
       updateRelaysHardware();
       accepted = true;
+      ackReason = reqOn ? "RELAY_4_LIGHT_ON" : "RELAY_4_LIGHT_OFF";
     }
   }
   else if (command == "LOCK_SLOT" || command == "UNLOCK_SLOT") {
     const String slot = String(doc["slot_id"] | "");
-    bool lock = (command == "LOCK_SLOT") || (doc["locked"] | false);
+    bool lock = (command == "LOCK_SLOT") ? (doc.containsKey("locked") ? (bool)doc["locked"] : true) : false;
     for (int i = 0; i < 4; ++i) {
       if (slot == SLOT_IDS[i]) {
         slotLocked[i] = lock;
@@ -891,29 +988,52 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     if (!accepted) ackReason = "INVALID_SLOT_ID";
   }
   else if (command == "TEST_FIRE") {
-    testFireLatched = true;
-    evaluateEmergencyAndRelays(false);
-    accepted = true;
+    bool active = doc.containsKey("active") ? (bool)doc["active"] : true;
+    if (active) {
+      testFireLatched = true;
+      evaluateEmergencyAndRelays(false);
+      accepted = true;
+      ackReason = "TEST_FIRE_TRIGGERED";
+    } else {
+      accepted = tryResetEmergency(ackReason, digitalRead(PIN_BTN_EMG) == LOW);
+    }
   }
   else if (command == "TEST_GAS") {
-    testGasLatched = true;
+    bool active = doc.containsKey("active") ? (bool)doc["active"] : true;
+    testGasLatched = active;
     evaluateEmergencyAndRelays(false);
     accepted = true;
+    ackReason = active ? "TEST_GAS_TRIGGERED" : "TEST_GAS_CLEARED";
   }
   else if (command == "TEST_FLOOD") {
-    testFloodLatched = true;
+    bool active = doc.containsKey("active") ? (bool)doc["active"] : true;
+    int lvl = doc["level"] | 2;
+    testFloodLatched = active;
+    testFloodLevel1 = (lvl == 1);
+    if (!active && waterLevelCm < cfgFloodOffCm) {
+      floodLevel = 0;
+      drainHysteresisOn = false;
+    }
     evaluateEmergencyAndRelays(false);
     accepted = true;
+    ackReason = active ? "TEST_FLOOD_TRIGGERED" : "TEST_FLOOD_CLEARED";
   }
   else if (command == "TEST_IMPACT") {
-    testImpactLatched = true;
-    evaluateEmergencyAndRelays(false);
-    accepted = true;
+    bool active = doc.containsKey("active") ? (bool)doc["active"] : true;
+    if (active) {
+      testImpactLatched = true;
+      evaluateEmergencyAndRelays(false);
+      accepted = true;
+      ackReason = "TEST_IMPACT_TRIGGERED";
+    } else {
+      accepted = tryResetEmergency(ackReason, digitalRead(PIN_BTN_EMG) == LOW);
+    }
   }
   else if (command == "TEST_DARK") {
-    testDarkLatched = !testDarkLatched;
+    testDarkLatched = doc.containsKey("dark") ? (bool)doc["dark"] : !testDarkLatched;
     evaluateEmergencyAndRelays(false);
     accepted = true;
+    ackReason = testDarkLatched ? "TEST_DARK_ON" : "TEST_DARK_OFF";
   }
   else if (command == "TEST_BUZZER") {
     bool mute = doc["mute"] | false;
@@ -936,8 +1056,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     ackReason = "CONFIG_UPDATED";
   }
   else if (command == "RESET_EMERGENCY") {
-    uint8_t btns = read165Buttons();
-    bool emgDown = ((btns & (1 << 2)) == 0);
+    bool emgDown = (digitalRead(PIN_BTN_EMG) == LOW);
     accepted = tryResetEmergency(ackReason, emgDown);
   }
 
@@ -970,18 +1089,21 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 
 void processUltrasonicSensors() {
   unsigned long now = millis();
-  if (now - lastUsTriggerMs >= 120) {
+  if (now - lastUsTriggerMs >= 45) {
     lastUsTriggerMs = now;
-    // Cập nhật các kết quả đo từ chu kỳ trước
-    for (int i = 0; i < US_COUNT; ++i) {
-      if (usUpdated[i]) {
-        usUpdated[i] = false;
-        float cm = (float)usDurationUs[i] / 58.0f;
-        usDistanceCm[i] = constrain(cm, 2.0f, 400.0f);
+    // Thu thập kết quả ECHO của pha vừa phát từ 3 kênh OR (Ch0, Ch1, Ch2)
+    for (int ch = 0; ch < 3; ++ch) {
+      if (chUpdated[ch]) {
+        chUpdated[ch] = false;
+        uint8_t idx = US_PHASE_MAP[activeUsPhase][ch];
+        float cm = (float)chDurationUs[ch] / 58.0f;
+        usDistanceCm[idx] = constrain(cm, 2.0f, 400.0f);
       }
     }
-    // Phát xung TRIG đồng bộ cho chu kỳ mới
-    triggerAllUltrasonics();
+    // Chuyển sang pha tiếp theo & phát xung TRIG trên Q4/Q5/Q6 của 74HC595
+    activeUsPhase = (activeUsPhase + 1) % 3;
+    for (int ch = 0; ch < 3; ++ch) chUpdated[ch] = false;
+    triggerUltrasonicPhase(activeUsPhase);
   }
 
   // Bộ lọc chống nhiễu 0.3s cho 4 cảm biến siêu âm ô đỗ (US-A1..US-B2 - K05)
@@ -993,23 +1115,48 @@ void processUltrasonicSensors() {
       hwSlotSince[i] = now;
     } else if (rawOcc != hwSlotOccupied[i] && (now - hwSlotSince[i] >= SLOT_FILTER_MS)) {
       hwSlotOccupied[i] = rawOcc;
+      if (!rawOcc) virtualSlotOccupied[i] = false; // Cho phép kéo siêu âm Wokwi về trống để giải phóng ô
       slotChanged = true;
       Serial.printf("[US-%s] d=%.1f cm -> %s\n", SLOT_IDS[i], usDistanceCm[US_A1 + i], rawOcc ? "CO XE" : "TRONG");
     }
   }
-  if (slotChanged) updateSlotRgbLeds();
+  if (slotChanged) {
+    updateSlotRgbLeds();
+    statusDirty = true;
+  }
 
   // Tính mực nước hố ga US-W: h = max(0, H0 - d)
   waterLevelCm = constrain(cfgFloodH0Cm - usDistanceCm[US_W], 0.0f, cfgFloodH0Cm);
+  if (fabsf(waterLevelCm - lastPubWater) >= 3.0f) statusDirty = true;
+
+  bool inObsNow = isGateInObstacle();
+  bool outObsNow = isGateOutObstacle();
+  if (inObsNow != lastPubGateInObs || outObsNow != lastPubGateOutObs) {
+    statusDirty = true;
+  }
 }
 
 void processEnvironmentSensors() {
   unsigned long now = millis();
-  if (now - lastEnvReadMs < 350) return;
+  if (now - lastEnvReadMs < 300) return;
   lastEnvReadMs = now;
 
-  // 1) MQ-2 Gas Sensor (ADC 0-4095)
-  mq2Value = analogRead(PIN_MQ2_AO);
+  // 1) MQ-2 Gas Sensor (wokwi-gas-sensor, VCC=3.3V, ESP32 ADC 12-bit 0..4095):
+  //    Mạch chia áp nội Wokwi: AOUT/VCC = 1 / (1 + 1.5 * ppm^-0.41)
+  //    (0.1 ppm -> raw ~843, 100 ppm -> ~3337, 400 ppm -> ~3622, 500 ppm -> ~3665, 100000 ppm -> ~4041)
+  int mq2Raw12 = analogRead(PIN_MQ2_AO);
+  if (mq2Raw12 <= 10) {
+    mq2Value = 0;
+  } else if (mq2Raw12 >= 4085) {
+    mq2Value = 99999;
+  } else {
+    float ratio = (1.5f * (float)mq2Raw12) / (4095.0f - (float)mq2Raw12);
+    float ppm = powf(ratio, 1.0f / 0.41f);
+    mq2Value = (int)constrain(roundf(ppm), 0.0f, 99999.0f);
+  }
+  if (abs(mq2Value - lastPubMq2) >= 25) {
+    Serial.printf("[MQ2] raw=%d -> %d ppm (nguong=%d)\n", mq2Raw12, mq2Value, cfgMq2Threshold);
+  }
 
   // 2) LDR Photoresistor -> Lux (chuẩn wokwi-photoresistor-sensor)
   int ldrRaw = analogRead(PIN_LDR_AO);
@@ -1034,6 +1181,15 @@ void processEnvironmentSensors() {
     impactG = sqrtf(gx * gx + gy * gy + gz * gz);
     float cosTilt = constrain(fabsf(gz) / max(impactG, 0.01f), 0.0f, 1.0f);
     tiltDeg = acosf(cosTilt) * 180.0f / PI;
+  }
+
+  // Đánh dấu cần phát telemetry ngay khi cảm biến biến đổi rõ rệt trên Wokwi
+  if (abs(mq2Value - lastPubMq2) >= 20 ||
+      fabsf(tempC - lastPubTemp) >= 1.0f ||
+      fabsf(luxValue - lastPubLux) >= 15.0f ||
+      fabsf(impactG - lastPubImpactG) >= 0.25f ||
+      fabsf(tiltDeg - lastPubTiltDeg) >= 3.0f) {
+    statusDirty = true;
   }
 }
 
@@ -1102,7 +1258,7 @@ void publishStatus() {
   if (!mqttClient.connected()) return;
   computeFreeSlots();
 
-  StaticJsonDocument<1024> doc;
+  StaticJsonDocument<1536> doc;
   doc["device_id"]        = MQTT_CLIENT_ID;
   doc["free_slots"]       = freeSlots;
   doc["total_slots"]      = 4;
@@ -1143,9 +1299,31 @@ void publishStatus() {
     locked[SLOT_IDS[i]]   = slotLocked[i];
   }
 
-  char buf[1024];
+  // 4 cảm biến siêu âm cổng HC-SR04 (US-I1/I2, US-O1/O2)
+  bool inObs = isGateInObstacle();
+  bool outObs = isGateOutObstacle();
+  JsonObject gateSensors = doc.createNestedObject("gate_sensors");
+  gateSensors["us_i1"]        = roundf(usDistanceCm[US_I1]);
+  gateSensors["us_i2"]        = roundf(usDistanceCm[US_I2]);
+  gateSensors["us_o1"]        = roundf(usDistanceCm[US_O1]);
+  gateSensors["us_o2"]        = roundf(usDistanceCm[US_O2]);
+  gateSensors["in_obstacle"]  = inObs;
+  gateSensors["out_obstacle"] = outObs;
+
+  char buf[1536];
   serializeJson(doc, buf);
-  if (!mqttClient.publish(TOPIC_STATUS, buf)) {
+  if (mqttClient.publish(TOPIC_STATUS, buf)) {
+    lastFastPubMs     = millis();
+    statusDirty       = false;
+    lastPubMq2        = mq2Value;
+    lastPubTemp       = tempC;
+    lastPubWater      = waterLevelCm;
+    lastPubLux        = luxValue;
+    lastPubImpactG    = impactG;
+    lastPubTiltDeg    = tiltDeg;
+    lastPubGateInObs  = inObs;
+    lastPubGateOutObs = outObs;
+  } else {
     Serial.println(F("[MQTT] Telemetry publish failed"));
   }
 }
@@ -1162,28 +1340,34 @@ void setup() {
 
   pinMode(PIN_MQ2_AO, INPUT);
   pinMode(PIN_LDR_AO, INPUT);
+  analogReadResolution(12);
+  analogSetPinAttenuation(PIN_MQ2_AO, ADC_11db);
+  analogSetPinAttenuation(PIN_LDR_AO, ADC_11db);
 
   pinMode(PIN_595_DS, OUTPUT);
   pinMode(PIN_SR_CLK, OUTPUT);
   pinMode(PIN_595_LATCH, OUTPUT);
   write595(0);
 
-  pinMode(PIN_165_PL, OUTPUT);
-  digitalWrite(PIN_165_PL, HIGH);
-  pinMode(PIN_165_Q7, INPUT);
+  pinMode(PIN_BTN_EMG, INPUT_PULLUP);
+  pinMode(PIN_BTN_RESET, INPUT_PULLUP);
 
-  for (int i = 0; i < US_COUNT; ++i) {
-    pinMode(US_ECHO_PINS[i], INPUT);
+  for (int ch = 0; ch < 3; ++ch) {
+    pinMode(ECHO_CH_PINS[ch], INPUT);
   }
-  attachInterrupt(digitalPinToInterrupt(US_ECHO_PINS[0]), usIsr_0, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(US_ECHO_PINS[1]), usIsr_1, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(US_ECHO_PINS[2]), usIsr_2, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(US_ECHO_PINS[3]), usIsr_3, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(US_ECHO_PINS[4]), usIsr_4, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(US_ECHO_PINS[5]), usIsr_5, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(US_ECHO_PINS[6]), usIsr_6, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(US_ECHO_PINS[7]), usIsr_7, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(US_ECHO_PINS[8]), usIsr_8, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(ECHO_CH_PINS[0]), usChIsr_0, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(ECHO_CH_PINS[1]), usChIsr_1, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(ECHO_CH_PINS[2]), usChIsr_2, CHANGE);
+
+  // Kéo cả 2 chân SS của MFRC522 lên HIGH trước khi khởi tạo bus SPI để tránh xung đột MISO
+  pinMode(PIN_RFID_IN_SS, OUTPUT);
+  pinMode(PIN_RFID_OUT_SS, OUTPUT);
+  digitalWrite(PIN_RFID_IN_SS, HIGH);
+  digitalWrite(PIN_RFID_OUT_SS, HIGH);
+  SPI.begin(PIN_SPI_SCK, PIN_SPI_MISO, PIN_SPI_MOSI);
+  rfidIn.PCD_Init();
+  delay(20);
+  rfidOut.PCD_Init();
 
   servoIn.attach(PIN_SERVO_IN);
   servoOut.attach(PIN_SERVO_OUT);
@@ -1197,7 +1381,7 @@ void setup() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   lcd.init();
   lcd.backlight();
-  showLcd("HCMUS SMART PARK", "KHOI DONG V2...");
+  showLcd("HCMUS SMART PARK", "KHOI DONG V3...");
 
   dht.begin();
   mpuReady = mpu.begin(0x68, &Wire);
@@ -1209,7 +1393,7 @@ void setup() {
   setupWiFi();
   mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
   mqttClient.setCallback(mqttCallback);
-  mqttClient.setBufferSize(1280);
+  mqttClient.setBufferSize(2048);
   mqttClient.setSocketTimeout(1);
   mqttClient.setKeepAlive(30);
 }
@@ -1218,24 +1402,42 @@ void loop() {
   checkMQTTConnection();
   if (mqttClient.connected()) mqttClient.loop();
 
-  // 1) Đọc 9 cảm biến siêu âm HC-SR04 (không chặn) + 4 cảm biến môi trường
+  // 1) Đọc 9 cảm biến siêu âm HC-SR04 (3 pha TRIG qua 3 kênh OR) + 4 cảm biến môi trường
   processUltrasonicSensors();
   processEnvironmentSensors();
 
-  // 2) Đọc 4 nút nhấn qua 74HC165 có chống dội 50ms + chống giữ nút
-  uint8_t btns = read165Buttons();
-  bool emgHeld = ((btns & (1 << 2)) == 0);
   unsigned long now = millis();
-  for (int i = 0; i < 4; ++i) {
-    bool reading = ((btns & (1 << i)) != 0); // true = HIGH (nhả), false = LOW (nhấn)
+
+  // 2) Quét 2 đầu đọc thẻ RFID thật MFRC522 riêng Làn Vào (RF-IN) & Làn Ra (RF-OUT)
+  if (now - lastRfidPollMs >= 80) {
+    lastRfidPollMs = now;
+    if (now - lastRfidInMs >= RFID_COOLDOWN_MS) {
+      String uidIn = readRfidUidHex(rfidIn);
+      if (uidIn.length() > 0) {
+        lastRfidInMs = now;
+        handleRfidInScan(uidIn);
+      }
+    }
+    if (now - lastRfidOutMs >= RFID_COOLDOWN_MS) {
+      String uidOut = readRfidUidHex(rfidOut);
+      if (uidOut.length() > 0) {
+        lastRfidOutMs = now;
+        handleRfidOutScan(uidOut);
+      }
+    }
+  }
+
+  // 3) Đọc 2 nút vật lý KHẨN CẤP (GPIO33) & RESET (GPIO13) có chống dội 50ms + chống giữ nút
+  const int btnPins[2] = { PIN_BTN_EMG, PIN_BTN_RESET };
+  bool emgHeld = (digitalRead(PIN_BTN_EMG) == LOW);
+  for (int i = 0; i < 2; ++i) {
+    bool reading = (digitalRead(btnPins[i]) != LOW); // true = HIGH (nhả), false = LOW (nhấn)
     if (reading != btnLastRead[i]) btnDebounceTime[i] = now;
     if (now - btnDebounceTime[i] > DEBOUNCE_DELAY) {
       if (!reading && !btnPressed[i]) {
         btnPressed[i] = true;
-        if (i == 0) handleRfidInPress();
-        else if (i == 1) handleRfidOutPress();
-        else if (i == 2) evaluateEmergencyAndRelays(true);
-        else if (i == 3) {
+        if (i == 0) evaluateEmergencyAndRelays(true);
+        else {
           String why;
           if (!tryResetEmergency(why, emgHeld)) {
             showLcd("CHUA THE RESET!", why);
@@ -1265,10 +1467,12 @@ void loop() {
   updateGateFsm(gateIn,  usDistanceCm[US_I1] < cfgGateOccDistCm, usDistanceCm[US_I2] < cfgGateOccDistCm);
   updateGateFsm(gateOut, usDistanceCm[US_O1] < cfgGateOccDistCm, usDistanceCm[US_O2] < cfgGateOccDistCm);
 
-  // 6) Phát Telemetry nhịp tim mỗi 1.5s
+  // 6) Phát Telemetry tức thì khi cảm biến thay đổi (debounce 250ms) hoặc nhịp tim mỗi 1.5s
   if (now - lastStatusPubMs > PUBLISH_INTERVAL) {
     lastStatusPubMs = now;
     updateIdleLcd();
+    publishStatus();
+  } else if (statusDirty && (now - lastFastPubMs >= FAST_PUB_MIN_MS)) {
     publishStatus();
   }
 

@@ -420,7 +420,16 @@ function sendOnlineStatus(runner: ReturnType<typeof createCoreRunner>, overrides
   assert.equal(countType('wokwi-mpu6050'), 1, 'Phải có gia tốc kế MPU6050');
   assert.equal(countType('wokwi-photoresistor-sensor'), 1, 'Phải có quang trở LDR');
   assert.equal(countType('wokwi-74hc595'), 1, 'Phải có IC mở rộng ngõ ra 74HC595');
-  assert.equal(countType('wokwi-74hc165'), 1, 'Phải có IC mở rộng ngõ vào 74HC165');
+  assert.equal(countType('board-mfrc522'), 2, 'Phải có 2 đầu đọc RFID thật MFRC522 riêng cho làn Vào/Ra');
+  assert.equal(countType('wokwi-gate-or-2'), 6, 'Phải có 6 cổng OR gom 9 chân ECHO siêu âm về 3 kênh ngắt');
+
+  const connStrs = diagram.connections.map((c: any) => `${c[0]}<->${c[1]}`);
+  const hasEdge = (a: string, b: string) =>
+    connStrs.includes(`${a}<->${b}`) || connStrs.includes(`${b}<->${a}`);
+  assert.ok(hasEdge('esp:5', 'rfid_in:SDA'), 'RF-IN phải nối CS/SDA về GPIO5');
+  assert.ok(hasEdge('esp:17', 'rfid_out:SDA'), 'RF-OUT phải nối CS/SDA về GPIO17');
+  assert.ok(hasEdge('rfid_in:3.3V', 'rfid_in:RST') || hasEdge('esp:3V3', 'rfid_in:RST'), 'rfid_in:RST phải nối nguồn 3.3V');
+  assert.ok(hasEdge('rfid_out:3.3V', 'rfid_out:RST') || hasEdge('esp:3V3', 'rfid_out:RST'), 'rfid_out:RST phải nối nguồn 3.3V');
 
   for (const conn of diagram.connections) {
     const a = String(conn[0]).split(':')[0];
@@ -429,6 +438,119 @@ function sendOnlineStatus(runner: ReturnType<typeof createCoreRunner>, overrides
     assert.ok(partIds.has(b), `Dây nối trỏ tới linh kiện không tồn tại: ${b}`);
   }
   console.log(`  [OK] Wokwi Circuit V2: ${diagram.parts.length} linh kiện, ${diagram.connections.length} kết nối hợp lệ 100%`);
+}
+
+// =========================================================================
+// 8. HỒI QUY: TẮT BÁO ĐỘNG, ĐỒNG BỘ CẢM BIẾN CỔNG, KHÔNG GHI ĐÈ SCENARIO, DASHBOARD THUẦN QUẢN LÝ
+// =========================================================================
+{
+  const r = createCoreRunner();
+  sendOnlineStatus(r, {
+    gate_sensors: { us_i1: 120, us_i2: 300, us_o1: 300, us_o2: 300, in_obstacle: true, out_obstacle: false }
+  });
+  assert.equal(r.ctx().gate_sensors.us_i1, 120, 'Node-RED phải đồng bộ khoảng cách siêu âm cổng US-I1');
+  assert.equal(r.ctx().gate_sensors.in_obstacle, true);
+
+  // Bật DARK_ALERT rồi EMERGENCY_RESOLVED -> darkAlert phải được xóa khi lux đủ sáng
+  r.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'DARK_ALERT', lux: 8 } });
+  assert.equal(r.ctx().darkAlert, true);
+  r.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'DARK_CLEARED', lux: 120 } });
+  assert.equal(r.ctx().darkAlert, false, 'DARK_CLEARED phải tắt darkAlert');
+
+  // GAS_WARNING -> GAS_CLEARED
+  r.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'GAS_WARNING' } });
+  assert.equal(r.ctx().gasAlert, true);
+  r.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'GAS_CLEARED' } });
+  assert.equal(r.ctx().gasAlert, false, 'GAS_CLEARED phải tắt gasAlert');
+
+  // BARRIER_CLOSED từ EMERGENCY_RESET không phát REQUEST_REJECTED giả
+  const [, evtResetClose] = r.dispatch({
+    topic: 'hcmus/iot/smartparking/events',
+    payload: { event: 'BARRIER_CLOSED', reason: 'EMERGENCY_RESET', barrier_in_open: false, barrier_out_open: false }
+  });
+  assert.equal(evtResetClose, null, 'Đóng barie do Reset khẩn cấp không được sinh REQUEST_REJECTED');
+
+  // Chuẩn hóa SET_FAN gửi state -> phải xuất cả on & state xuống ESP32
+  const [cmdFanNorm] = r.dispatch({
+    topic: 'operator_control',
+    payload: { command: 'SET_FAN', state: true }
+  });
+  assert.equal(cmdFanNorm.payload.on, true, 'Node-RED phải gửi trường on cho ESP32');
+  assert.equal(cmdFanNorm.payload.state, true);
+
+  // Kiểm tra Dashboard 5 tab gọn gàng, KHÔNG còn nút test giả lập sự cố trên màn hình quản lý
+  const pages = flows.filter((n: any) => n.type === 'ui-page');
+  assert.equal(pages.length, 5, 'FlowFuse Dashboard phải có đúng 5 tab phân mục rõ ràng');
+  const templates = flows.filter((n: any) => n.type === 'ui-template');
+  for (const tpl of templates) {
+    const html = String(tpl.format || '');
+    for (const forbidden of ['TEST_FIRE', 'TEST_GAS', 'TEST_FLOOD', 'TEST_IMPACT', 'TEST_DARK']) {
+      assert.equal(html.includes(forbidden), false, `Template ${tpl.id} không được chứa nút giả lập sự cố ${forbidden}`);
+    }
+  }
+
+  // Web 3D: EMERGENCY_ALERT với scenario=FLOOD_L2 KHÔNG ghi đè thành fireAlert!
+  state.mode = 'HARDWARE';
+  state.emergency = false;
+  state.fireAlert = false;
+  state.floodLevel = 0;
+  state.impactAlert = false;
+  state.barrierInState = 'CLOSED';
+  state.barrierOutState = 'CLOSED';
+  state.barrierInAngle = 0;
+  state.barrierOutAngle = 0;
+  const ctrl = new ParkingController();
+  ctrl.handleHardwareEvent('EMERGENCY_FLOOD', { water_level_cm: 55 });
+  ctrl.handleHardwareEvent('EMERGENCY_ALERT', { scenario: 'FLOOD_L2', water_level_cm: 55, cause: 'NGAP_LUT_CAP_2_USW' });
+  assert.equal(state.floodLevel, 2);
+  assert.equal(state.fireAlert, false, 'EMERGENCY_ALERT scenario=FLOOD_L2 tuyệt đối không được ghi đè thành báo cháy!');
+
+  // Web 3D: BARRIER_OPENED chỉ có direction='ENTRY' chỉ mở Barie Vào, không mở nhầm Barie Ra
+  ctrl.handleHardwareEvent('EMERGENCY_RESOLVED', {});
+  state.barrierInState = 'CLOSED';
+  state.barrierOutState = 'CLOSED';
+  ctrl.handleHardwareEvent('BARRIER_OPENED', { direction: 'ENTRY' });
+  assert.equal(state.barrierInState, 'OPENING', 'direction=ENTRY phải mở Barie Vào');
+  assert.equal(state.barrierOutState, 'CLOSED', 'direction=ENTRY không được mở Barie Ra');
+
+  // MQ-2 Wokwi nonlinear calibration formula check (0.1..100000 ppm at VCC=3.3V, 12-bit ADC)
+  const rawToPpm = (raw: number) => Math.round(Math.pow((1.5 * raw) / (4095 - raw), 1 / 0.41));
+  assert.ok(rawToPpm(843) <= 1, 'raw=843 (0.1 ppm) phải ~0 ppm');
+  assert.ok(rawToPpm(3337) >= 95 && rawToPpm(3337) <= 105, 'raw=3337 phải quy đổi về ~100 ppm');
+  assert.ok(rawToPpm(3622) < 500, 'raw=3622 (Wokwi default 400 ppm) phải < ngưỡng 500 ppm');
+  assert.ok(rawToPpm(3666) >= 500, 'raw=3666 (500 ppm) phải đạt ngưỡng cảnh báo >= 500 ppm');
+  assert.ok(rawToPpm(3763) >= 950 && rawToPpm(3763) <= 1050, 'raw=3763 phải quy đổi về ~1000 ppm');
+
+  // Bỏ hoàn toàn trụ đứng RF-IN / RF-OUT & máy phát thẻ tự động, giữ nút Cho xe vào trước cổng vào ở HARDWARE mode
+  const sceneSrc = fs.readFileSync(path.resolve('web/src/scene3d.ts'), 'utf8');
+  assert.equal(sceneSrc.includes('BTN_TAKE_CARD'), false, 'Không còn nút máy phát thẻ tự động BTN_TAKE_CARD');
+  assert.equal(sceneSrc.includes('dispenserCardMesh'), false, 'Không còn khe nhả thẻ tự động dispenserCardMesh');
+  assert.equal(sceneSrc.includes('buildEntryRfidReader'), false, 'Không còn trụ đứng riêng RF-IN buildEntryRfidReader');
+  assert.equal(sceneSrc.includes('buildCardDispenser'), false, 'Không còn trụ phát thẻ buildCardDispenser');
+  assert.equal(sceneSrc.includes('buildExitTotem'), false, 'Không còn trụ đứng riêng RF-OUT buildExitTotem');
+
+  const htmlSrc = fs.readFileSync(path.resolve('web/index.html'), 'utf8');
+  const approachIdx = htmlSrc.indexOf('id="btn-car-approach"');
+  const simCheckinIdx = htmlSrc.indexOf('id="sim-checkin-section"');
+  assert.ok(approachIdx > 0 && simCheckinIdx > 0 && approachIdx < simCheckinIdx, 'Nút Cho xe vào trước cổng vào phải nằm ngoài khối sim-checkin-section để luôn hiển thị ở chế độ ĐỒNG BỘ ESP32');
+
+  const ctrlEntry = new ParkingController();
+  state.mode = 'HARDWARE';
+  state.emergency = false;
+  state.floodLevel = 0;
+  state.impactAlert = false;
+  state.slots = { A1: 'VACANT', A2: 'VACANT', B1: 'VACANT', B2: 'VACANT' };
+  ctrlEntry.handleHardwareEvent('NFC_ENTRY_APPROVED', {
+    card_id: 'CARD_WOKWI_01',
+    slot_id: 'A2',
+    gate_command_id: 'cmd-wokwi-in-1'
+  });
+  const mEntry = Array.from(ctrlEntry.getActiveMovements().values()).find(m => m.entity.cardId === 'CARD_WOKWI_01');
+  assert.ok(mEntry, 'Bấm RF-IN Wokwi phải tự sinh xe 3D tiến vào cổng');
+  assert.equal(mEntry.preApprovedEntry, true, 'Xe mới sinh ở đầu đường phải đánh dấu preApprovedEntry và chờ tới cổng mới quét thẻ');
+  assert.equal(mEntry.interactionStage, 'IDLE', 'Không được mở cửa/vươn tay giữa đường trước khi dừng tại RF-IN');
+
+  console.log('  [OK] Regression V2.1+V2.2: MQ-2 Wokwi ppm calibration, no card dispenser, Wokwi-only RF-IN flow, 5-tab Dashboard & barrier sync');
 }
 
 console.log('PASS: Toàn bộ tính năng V2 theo báo cáo main.pdf đạt chuẩn 100%!');

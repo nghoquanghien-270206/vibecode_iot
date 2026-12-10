@@ -20,12 +20,14 @@ document.addEventListener('DOMContentLoaded', () => {
   const container = document.getElementById('webgl-container')!;
   const city3D = new CityParking3D(container);
 
-  // 1.1 Đăng ký sự kiện tương tác trực tiếp 3D (Click máy cấp thẻ & trụ trả thẻ cabin)
+  // 1.1 Đăng ký sự kiện tương tác trực tiếp 3D (CHỈ hoạt động ở chế độ Mô phỏng nội bộ)
   city3D.onDispenserClick = () => {
+    if (state.mode !== 'SIMULATION') return;
     dispatchNFCTap();
   };
 
   city3D.onExitPostClick = () => {
+    if (state.mode !== 'SIMULATION') return;
     parkingController.tapNfcCardAtExit();
   };
 
@@ -41,6 +43,45 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnModeSim = document.getElementById('btn-mode-sim')!;
   const btnModeHw = document.getElementById('btn-mode-hw')!;
   const consoleModeMeta = document.getElementById('console-mode-meta')!;
+  const simTestButtons = document.getElementById('sim-test-buttons');
+  const hwWokwiHint = document.getElementById('hw-wokwi-hint');
+  const hwEntryGuide = document.getElementById('hw-entry-guide');
+  const simCheckinSection = document.getElementById('sim-checkin-section');
+  const simCheckoutActions = document.getElementById('sim-checkout-actions');
+  const btnCancelAlarm = document.getElementById('btn-cancel-alarm') as HTMLButtonElement | null;
+  const btnBannerReset = document.getElementById('btn-banner-reset') as HTMLButtonElement | null;
+  const btnCarApproachLabel = document.getElementById('btn-car-approach-label');
+  const btnCarExitLabel = document.getElementById('btn-car-exit-label');
+  const relayBtns = [
+    document.getElementById('relay-pill-r2') as HTMLButtonElement | null,
+    document.getElementById('relay-pill-r3') as HTMLButtonElement | null,
+    document.getElementById('relay-pill-r4') as HTMLButtonElement | null
+  ];
+
+  const syncModeTestVisibility = () => {
+    const isSim = state.mode === 'SIMULATION';
+    if (simTestButtons) simTestButtons.style.display = isSim ? 'block' : 'none';
+    if (hwWokwiHint) hwWokwiHint.style.display = isSim ? 'none' : 'block';
+    if (hwEntryGuide) hwEntryGuide.style.display = isSim ? 'none' : 'block';
+    if (simCheckinSection) simCheckinSection.style.display = isSim ? 'block' : 'none';
+    if (simCheckoutActions) simCheckoutActions.style.display = isSim ? 'flex' : 'none';
+    if (btnCancelAlarm) btnCancelAlarm.style.display = isSim ? 'inline-flex' : 'none';
+    if (btnBannerReset) btnBannerReset.style.display = isSim ? 'inline-flex' : 'none';
+    if (btnCarApproachLabel) {
+      btnCarApproachLabel.textContent = isSim ? '1. Cho xe đến cổng' : 'Cho xe vào trước cổng vào';
+    }
+    if (btnCarExitLabel) {
+      btnCarExitLabel.textContent = isSim ? '3. Cho xe ra cổng' : 'Cho xe ra trước cổng ra';
+    }
+    relayBtns.forEach((btn) => {
+      if (!btn) return;
+      btn.disabled = !isSim;
+      btn.style.cursor = isSim ? 'pointer' : 'default';
+      btn.title = isSim
+        ? 'Click để bật/tắt Relay trong chế độ mô phỏng nội bộ'
+        : 'Trạng thái đồng bộ trực tiếp từ ESP32 (điều khiển trên Wokwi / Node-RED)';
+    });
+  };
 
   btnModeSim.addEventListener('click', () => {
     if (state.activeVehicles.length || state.emergency) {
@@ -50,6 +91,7 @@ document.addEventListener('DOMContentLoaded', () => {
     state.mode = 'SIMULATION';
     btnModeSim.classList.add('active');
     btnModeHw.classList.remove('active');
+    syncModeTestVisibility();
     consoleModeMeta.textContent = 'Chế độ: Mô phỏng nội bộ (Internal Simulation)';
     addLog('SYS', 'Đã chuyển sang chế độ MÔ PHỎNG NỘI BỘ (Chạy độc lập không cần ESP32).', 'INFO');
   });
@@ -62,12 +104,14 @@ document.addEventListener('DOMContentLoaded', () => {
     state.mode = 'HARDWARE';
     btnModeHw.classList.add('active');
     btnModeSim.classList.remove('active');
+    syncModeTestVisibility();
     consoleModeMeta.textContent = 'Chế độ: Đồng bộ Phần cứng ESP32 qua MQTT EMQX';
     addLog('SYS', 'Đã chuyển sang chế độ ĐỒNG BỘ PHẦN CỨNG ESP32 (Lắng nghe & gửi lệnh MQTT).', 'INFO');
   });
 
   btnModeHw.classList.add('active');
   btnModeSim.classList.remove('active');
+  syncModeTestVisibility();
   consoleModeMeta.textContent = 'Đồng bộ ESP32 — chờ telemetry từ mạch Wokwi';
 
   // ==========================================
@@ -193,22 +237,27 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.getElementById('relay-pill-r2')?.addEventListener('click', () => {
+    if (state.mode !== 'SIMULATION') return;
     dispatchToggleRelay('FAN');
   });
 
   document.getElementById('relay-pill-r3')?.addEventListener('click', () => {
+    if (state.mode !== 'SIMULATION') return;
     dispatchToggleRelay('DRAIN');
   });
 
   document.getElementById('relay-pill-r4')?.addEventListener('click', () => {
+    if (state.mode !== 'SIMULATION') return;
     dispatchToggleRelay('LIGHT');
   });
 
   document.getElementById('btn-cancel-alarm')?.addEventListener('click', () => {
+    if (state.mode !== 'SIMULATION') return;
     dispatchResetEmergency();
   });
 
   document.getElementById('btn-banner-reset')?.addEventListener('click', () => {
+    if (state.mode !== 'SIMULATION') return;
     dispatchResetEmergency();
   });
 
@@ -280,7 +329,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // 4. Cảm biến MQ-2, DHT22, Mực nước US-W & Ánh sáng LDR
     const valMq2 = document.getElementById('val-mq2')!;
     const dotMq2 = document.getElementById('dot-mq2')!;
-    valMq2.textContent = `${curState.mq2Value}`;
+    valMq2.textContent = `${curState.mq2Value} ppm`;
     if (curState.fireAlert) {
       dotMq2.className = 'status-indicator ind-red';
     } else if (curState.gasAlert || curState.mq2Value >= 500) {
@@ -318,6 +367,32 @@ document.addEventListener('DOMContentLoaded', () => {
     if (valLux && dotLux) {
       valLux.textContent = `${Math.round(curState.lux)} lx`;
       dotLux.className = curState.darkAlert ? 'status-indicator ind-amber' : 'status-indicator ind-slate';
+    }
+
+    const valMpu = document.getElementById('val-mpu');
+    const dotMpu = document.getElementById('dot-mpu');
+    if (valMpu && dotMpu) {
+      valMpu.textContent = `${curState.impactG.toFixed(1)}g/${Math.round(curState.tiltDeg)}°`;
+      dotMpu.className = curState.impactAlert ? 'status-indicator ind-red' : 'status-indicator ind-slate';
+    }
+
+    const valGateUs = document.getElementById('val-gate-us');
+    const dotGateUs = document.getElementById('dot-gate-us');
+    if (valGateUs && dotGateUs) {
+      const gs = curState.gateSensors;
+      if (gs.inObstacle && gs.outObstacle) {
+        valGateUs.textContent = 'Cản V+R';
+        dotGateUs.className = 'status-indicator ind-red';
+      } else if (gs.inObstacle) {
+        valGateUs.textContent = `Cản Vào`;
+        dotGateUs.className = 'status-indicator ind-amber';
+      } else if (gs.outObstacle) {
+        valGateUs.textContent = `Cản Ra`;
+        dotGateUs.className = 'status-indicator ind-amber';
+      } else {
+        valGateUs.textContent = 'Trống';
+        dotGateUs.className = 'status-indicator ind-green';
+      }
     }
 
     // 4B. Cập nhật trạng thái 4 Relay Control Output & COMMAND_ACK
@@ -371,18 +446,30 @@ document.addEventListener('DOMContentLoaded', () => {
       hwText.style.color = '#ef4444';
     }
 
-    // 7. Banner Cảnh báo Khẩn cấp
+    // 7. Banner Cảnh báo Khẩn cấp & Cảnh báo sớm (Cháy / Ngập L1-L2 / Va chạm / Khí thải / Hầm tối)
     const banner = document.getElementById('emergency-banner')!;
     const bannerCause = document.getElementById('banner-cause')!;
     const bannerTitle = banner.querySelector('.banner-title');
-    if (curState.emergency) {
+    const hasAnyWarning = curState.emergency || curState.gasAlert || curState.floodLevel === 1 || curState.darkAlert;
+    if (hasAnyWarning) {
       banner.classList.remove('hidden');
       if (bannerTitle) {
-        if (curState.floodLevel >= 2) bannerTitle.textContent = 'CẢNH BÁO NGẬP LỤT HẦM CẤP 2';
+        if (curState.fireAlert) bannerTitle.textContent = 'CẢNH BÁO CHÁY THẬT KHẨN CẤP (R1)';
+        else if (curState.floodLevel >= 2) bannerTitle.textContent = 'CẢNH BÁO NGẬP LỤT HẦM CẤP 2 (R3)';
         else if (curState.impactAlert) bannerTitle.textContent = 'CẢNH BÁO VA CHẠM TRỤ BARIE (MPU6050)';
-        else bannerTitle.textContent = 'CẢNH BÁO CHÁY / GAS KHẨN CẤP';
+        else if (curState.gasAlert) bannerTitle.textContent = 'CẢNH BÁO KHÍ THẢI / GAS CAO (R2)';
+        else if (curState.floodLevel === 1) bannerTitle.textContent = 'CẢNH BÁO NGẬP NHẸ CẤP 1 (R3)';
+        else bannerTitle.textContent = 'CẢNH BÁO MẤT CHIẾU SÁNG HẦM TỐI (R4)';
       }
-      bannerCause.textContent = curState.emergencyReason || 'Thanh chắn Barie đã tự động cưỡng chế mở 90° để xe di tản.';
+      if (curState.emergency) {
+        bannerCause.textContent = curState.emergencyReason || 'Hệ thống đã kích hoạt bảo vệ khẩn cấp tại chỗ.';
+      } else if (curState.gasAlert) {
+        bannerCause.textContent = `MQ-2=${curState.mq2Value}, T=${curState.tempC.toFixed(1)}°C: Đang bật Quạt hút R2 (KHÔNG phun nước).`;
+      } else if (curState.floodLevel === 1) {
+        bannerCause.textContent = `Mực nước hố ga ${Math.round(curState.waterLevelCm)} cm (≥20 cm): Đang chạy Bơm thoát nước R3.`;
+      } else {
+        bannerCause.textContent = `Độ rọi ${Math.round(curState.lux)} lux (<20 lux): Đã tự động bật Đèn khẩn cấp R4.`;
+      }
     } else {
       banner.classList.add('hidden');
     }
@@ -390,8 +477,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // 8. Quản lý trạng thái nút bấm quy trình (Flow State Machine Buttons)
     const hasCarWaitingAtGate = curState.activeVehicles.some((v) => v.phase === 'WAITING_FOR_NFC');
     const isCarApproaching = curState.activeVehicles.some((v) => v.phase === 'APPROACHING_GATE');
-    btnCarApproach.disabled = hasCarWaitingAtGate || isCarApproaching || curState.emergency;
-    const isDispensing = curState.dispenserState.status === 'PRESSING' || curState.dispenserState.status === 'DISPENSING';
+    btnCarApproach.disabled = hasCarWaitingAtGate || isCarApproaching || curState.emergency || curState.floodLevel >= 2 || curState.impactAlert;
+    const isDispensing =
+      curState.dispenserState.status === 'PRESSING' ||
+      curState.dispenserState.status === 'DISPENSING' ||
+      curState.dispenserState.status === 'CARD_READY';
     btnTapNfc.disabled = !hasCarWaitingAtGate || curState.emergency || isDispensing;
 
     const hasCarWaitingAtExit = curState.activeVehicles.some((v) => v.phase === 'WAITING_EXIT_NFC');
@@ -403,23 +493,24 @@ document.addEventListener('DOMContentLoaded', () => {
       btnConfirmPayment.disabled = !isWaitingPayment || exitBlocked;
     }
 
-    // Cập nhật trạng thái các slot buttons (Có xe / Đang vào / Bảo trì LOCKED / Trống)
+    // Cập nhật trạng thái các slot buttons (Có xe / Đang vào / Bảo trì LOCKED / Trống + khoảng cách HC-SR04)
     (['A1', 'A2', 'B1', 'B2'] as SlotId[]).forEach((slotId) => {
       const tag = document.getElementById(`tag-${slotId}`);
       const btn = document.querySelector(`.btn-slot-select[data-slot="${slotId}"]`);
       if (tag && btn) {
         const slotStatus = curState.slots[slotId];
+        const distCm = Math.round(curState.slotDistancesCm[slotId] ?? 340);
         btn.classList.remove('has-car', 'is-locked');
         if (slotStatus === 'OCCUPIED') {
-          tag.textContent = 'Có xe';
+          tag.textContent = `Có xe · ${distCm}cm`;
           btn.classList.add('has-car');
         } else if (slotStatus === 'LOCKED') {
-          tag.textContent = 'Bảo trì';
+          tag.textContent = `Bảo trì`;
           btn.classList.add('is-locked');
         } else if (slotStatus === 'APPROACHING') {
-          tag.textContent = 'Đang vào';
+          tag.textContent = `Đang vào`;
         } else {
-          tag.textContent = 'Trống';
+          tag.textContent = `Trống · ${distCm}cm`;
         }
       }
     });

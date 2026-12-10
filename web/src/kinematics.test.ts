@@ -31,8 +31,8 @@ function runTests() {
     const slot = PARKING_SLOTS[slotId];
     const traj = KinematicsEngine.generateEntryTrajectory(slotId);
 
-    // 1.1 Độ dài và số mẫu
-    assert(traj.totalLength > 15 && traj.points.length >= 60,
+    // 1.1 Độ dài và số mẫu (hầm 18 × 22 m: ô gần nhất B2 dài ~14.6 m)
+    assert(traj.totalLength > 12 && traj.points.length >= 60,
       `[${slotId}] Trajectory có độ dài hợp lệ (L=${traj.totalLength.toFixed(2)}m, N=${traj.points.length})`);
 
     // 1.2 Đơn điệu Arc Length
@@ -82,6 +82,28 @@ function runTests() {
     );
     assert(fpCheck.isInside,
       `[${slotId}] Footprint xe (4.6m x 2.1m) nằm trọn trong ô với khoảng hở an toàn (Hở trước: ${fpCheck.clearances.front.toFixed(2)}m, Hở sau: ${fpCheck.clearances.back.toFixed(2)}m, Hở trái/phải: ${fpCheck.clearances.left.toFixed(2)}m/${fpCheck.clearances.right.toFixed(2)}m)`);
+
+    // 1.8 Kiểm tra KHÔNG va chạm tường hầm 18x22m và đảo Cabin trung tâm (3.0m)
+    let minWallClear = 99;
+    let minCabinClear = 99;
+    const hL = PARKING_SPECS.CAR_LENGTH / 2;
+    const hW = PARKING_SPECS.CAR_WIDTH / 2;
+    for (const pt of traj.points) {
+      const cosH = Math.cos(pt.heading);
+      const sinH = Math.sin(pt.heading);
+      for (const [lx, lz] of [[-hW, hL], [hW, hL], [-hW, -hL], [hW, -hL]]) {
+        const wx = pt.x + lx * cosH + lz * sinH;
+        const wz = pt.z - lx * sinH + lz * cosH;
+        if (wz <= 11.0) {
+          minWallClear = Math.min(minWallClear, 9.0 - Math.abs(wx), wz - (-11.0));
+        }
+        const dxCab = Math.max(-1.5 - wx, 0, wx - 1.5);
+        const dzCab = Math.max(PARKING_SPECS.ISLAND_Z_MIN - wz, 0, wz - PARKING_SPECS.ISLAND_Z_MAX);
+        minCabinClear = Math.min(minCabinClear, Math.hypot(dxCab, dzCab));
+      }
+    }
+    assert(minWallClear >= 0.4 && minCabinClear >= 0.45,
+      `[${slotId}] Quỹ đạo vào không chạm tường 18×22m (hở ${minWallClear.toFixed(2)}m) và đảo Cabin giữa (hở ${minCabinClear.toFixed(2)}m)`);
   }
 
   // ============================================================
@@ -147,11 +169,23 @@ function runTests() {
     assert(maxHeadingDiff < 0.08,
       `[${slotId}] Heading lùi mượt mà liên tục (Max delta = ${(maxHeadingDiff * 180 / Math.PI).toFixed(2)}°)`);
 
-    // 3.4 Điểm kết thúc lùi có heading = 0 và tốc độ hãm về 0
+    // 3.4 Điểm kết thúc lùi dừng hẳn v=0, quay mũi hướng dần về cổng ra (+Z) và giữ khoảng hở tường sau Z=-11m
     const endPt = revTraj.points[revTraj.points.length - 1];
-    const endHeadingDiffDeg = Math.abs(KinematicsEngine.normalizeAngle(endPt.heading - 0) * 180 / Math.PI);
-    assert(endHeadingDiffDeg < 0.05 && endPt.speedLimit === 0,
-      `[${slotId}] Kết thúc lùi có heading thẳng ra cổng (+Z) và dừng hẳn v=0 (Heading = ${endHeadingDiffDeg.toFixed(3)}°, SpeedLimit = ${endPt.speedLimit}m/s)`);
+    const endHeadingAbsDeg = Math.abs(KinematicsEngine.normalizeAngle(endPt.heading) * 180 / Math.PI);
+    const maxExpectedDeg = (slotId === 'A1' || slotId === 'B1') ? 62 : 1;
+    let revMinBackWall = 99;
+    const hL = PARKING_SPECS.CAR_LENGTH / 2;
+    const hW = PARKING_SPECS.CAR_WIDTH / 2;
+    for (const pt of revTraj.points) {
+      const cosH = Math.cos(pt.heading);
+      const sinH = Math.sin(pt.heading);
+      for (const [lx, lz] of [[-hW, hL], [hW, hL], [-hW, -hL], [hW, -hL]]) {
+        const wz = pt.z - lx * sinH + lz * cosH;
+        revMinBackWall = Math.min(revMinBackWall, wz - (-11.0));
+      }
+    }
+    assert(endHeadingAbsDeg <= maxExpectedDeg && endPt.speedLimit === 0 && revMinBackWall >= 0.45,
+      `[${slotId}] Kết thúc lùi dừng hẳn v=0, không chạm tường sau Z=-11m (Heading = ${endHeadingAbsDeg.toFixed(1)}°, Hở tường sau = ${revMinBackWall.toFixed(2)}m)`);
 
     // 3.5 Kiểm tra giải phóng ô đỗ Footprint Clearance
     const parkedCleared = KinematicsEngine.isFootprintCompletelyCleared(

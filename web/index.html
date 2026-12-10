@@ -78,10 +78,10 @@
           <span class="pill-data" id="val-gate">0° / 0°</span>
         </div>
 
-        <div class="status-pill" id="pill-mq2">
+        <div class="status-pill" id="pill-mq2" title="Cảm biến khí/khói MQ-2 (ppm)">
           <span class="status-indicator ind-slate" id="dot-mq2"></span>
           <span class="pill-title">MQ-2</span>
-          <span class="pill-data" id="val-mq2">120</span>
+          <span class="pill-data" id="val-mq2">100 ppm</span>
         </div>
 
         <div class="status-pill" id="pill-dht" title="Nhiệt độ & Độ ẩm DHT22">
@@ -100,6 +100,18 @@
           <span class="status-indicator ind-slate" id="dot-lux"></span>
           <span class="pill-title">SÁNG</span>
           <span class="pill-data" id="val-lux">120 lx</span>
+        </div>
+
+        <div class="status-pill" id="pill-mpu" title="Cảm biến gia tốc & góc nghiêng trụ barie MPU6050">
+          <span class="status-indicator ind-slate" id="dot-mpu"></span>
+          <span class="pill-title">MPU</span>
+          <span class="pill-data" id="val-mpu">1.0g</span>
+        </div>
+
+        <div class="status-pill" id="pill-gate-us" title="4 Siêu âm cổng HC-SR04 (US-I1/I2, US-O1/O2)">
+          <span class="status-indicator ind-green" id="dot-gate-us"></span>
+          <span class="pill-title">CỔNG US</span>
+          <span class="pill-data" id="val-gate-us">Trống</span>
         </div>
       </div>
 
@@ -124,12 +136,12 @@
         </svg>
         <span>Toàn cảnh</span>
       </button>
-      <button class="cam-btn" data-view="dispenser" title="Góc máy cấp thẻ RFID làn vào">
+      <button class="cam-btn" data-view="dispenser" title="Góc cửa sổ Cabin làn vào (RF-IN)">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <rect x="4" y="4" width="16" height="16" rx="2"/>
           <path d="M12 4v16"/>
         </svg>
-        <span>Máy cấp thẻ</span>
+        <span>Cửa Cabin vào</span>
       </button>
       <button class="cam-btn" data-view="cabin" title="Góc quan sát Cabin kiểm soát & trụ trả thẻ làn ra">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -152,7 +164,14 @@
         </svg>
         <span>Sau xe ra</span>
       </button>
-      <button class="cam-btn" data-view="top" title="Góc nhìn thẳng mặt bằng bãi xe từ trên cao">
+      <button class="cam-btn" data-view="gate" title="Mặt đứng 2 Barie gập hình bình hành (BV-04)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="4" width="18" height="16" rx="2"/>
+          <line x1="3" y1="12" x2="21" y2="12"/>
+        </svg>
+        <span>Barie BV-04</span>
+      </button>
+      <button class="cam-btn" data-view="top" title="Góc nhìn thẳng mặt bằng bãi xe từ trên cao (BV-02)">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="12" cy="12" r="10"/>
           <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/>
@@ -187,67 +206,81 @@
         <div class="instruction-box">
           <div class="instruction-badge">TIẾN TRÌNH HIỆN TẠI</div>
           <div class="instruction-text" id="step-instruction">
-            Sẵn sàng. Bấm "1. Cho xe đến cổng" để khởi động chu trình.
+            Đang đồng bộ ESP32: thao tác nút nhấn &amp; cảm biến trực tiếp trên mạch Wokwi.
           </div>
         </div>
 
-        <!-- PHẦN 1: XE VÀO BÃI (CHECK-IN) -->
+        <!-- HƯỚNG DẪN ĐỒNG BỘ WOKWI (HIỆN Ở CHẾ ĐỘ ĐỒNG BỘ ESP32) -->
+        <div id="hw-entry-guide" class="rate-callout" style="margin-bottom:10px;">
+          <div class="rate-badge">VẬN HÀNH CABIN &amp; MẠCH WOKWI ESP32</div>
+          <p style="line-height:1.5;margin-top:4px;">
+            • <strong>Xe vào:</strong> Bấm <strong>Cho xe vào trước cổng vào</strong> → click đầu đọc <strong>RF-IN</strong> trên Wokwi → chọn thẻ &amp; <strong>Tap</strong> để nhân viên quét/đưa thẻ &amp; mở Barie.<br>
+            • <strong>Xe ra:</strong> Chọn ô có xe + bấm <strong>Cho xe ra trước cổng ra</strong> → click đầu đọc <strong>RF-OUT</strong> trên Wokwi → chọn đúng thẻ &amp; <strong>Tap</strong> → xác nhận thu phí trên <strong>Node-RED</strong>.<br>
+            • <strong>Sự cố/Cảm biến:</strong> Kéo <strong>MQ-2, DHT22, US-W, MPU6050, LDR, US-A1..B2, US-I1..O2</strong> &amp; nút <strong>KHAN CAP / RESET</strong> trên Wokwi.
+          </p>
+        </div>
+
+        <!-- PHẦN 1: XE VÀO HẦM (LÀN PHẢI) -->
         <div class="workflow-section">
           <div class="workflow-title">
             <span class="wf-num">1</span>
-            <span>XE VÀO BÃI (CHECK-IN)</span>
+            <span>XE VÀO HẦM (LÀN PHẢI)</span>
           </div>
 
-          <div class="nfc-card-preview">
-            <div class="card-chip"></div>
-            <div class="card-rfid-symbol">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                <path d="M8.5 16.5a5 5 0 0 1 0-9"/>
-                <path d="M12 19a8.5 8.5 0 0 1 0-14"/>
-                <path d="M15.5 21.5a12 12 0 0 1 0-19"/>
-              </svg>
-            </div>
-            <div class="card-number" id="preview-card-num">KHO THẺ TỰ ĐỘNG</div>
-            <div class="card-brand">VNUHCM • IOT ACCESS</div>
-          </div>
-
-          <div class="input-action-group">
-            <input type="text" id="nfc-card-id" value="CARD_VIP_01" placeholder="Nhập mã thẻ..." class="text-input" spellcheck="false">
-          </div>
-
-          <div class="chip-preset-grid">
-            <button class="chip-preset active" data-card="CARD_VIP_01">VIP 01</button>
-            <button class="chip-preset" data-card="CARD_CAR_02">Xe 02</button>
-            <button class="chip-preset" data-card="CARD_CAR_03">Xe 03</button>
-            <button class="chip-preset" data-card="CARD_CAR_04">Xe 04</button>
-          </div>
-
-          <div class="action-btn-stack">
+          <div class="action-btn-stack" style="margin-bottom:8px;">
             <button id="btn-car-approach" class="btn btn-secondary">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="m13 17 5-5-5-5M6 17l5-5-5-5"/>
               </svg>
-              <span>1. Cho xe đến cổng</span>
+              <span id="btn-car-approach-label">Cho xe vào trước cổng vào</span>
             </button>
+          </div>
 
-            <button id="btn-tap-nfc" class="btn btn-primary" disabled>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
-                <line x1="2" y1="10" x2="22" y2="10"/>
-              </svg>
-              <span>2. Lấy thẻ RFID (Bấm nút)</span>
-            </button>
+          <div id="sim-checkin-section" style="display:none;">
+            <div class="nfc-card-preview">
+              <div class="card-chip"></div>
+              <div class="card-rfid-symbol">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M8.5 16.5a5 5 0 0 1 0-9"/>
+                  <path d="M12 19a8.5 8.5 0 0 1 0-14"/>
+                  <path d="M15.5 21.5a12 12 0 0 1 0-19"/>
+                </svg>
+              </div>
+              <div class="card-number" id="preview-card-num">THẺ RFID VÀO/RA</div>
+              <div class="card-brand">VNUHCM • IOT ACCESS</div>
+            </div>
+
+            <div class="input-action-group">
+              <input type="text" id="nfc-card-id" value="CARD_VIP_01" placeholder="Nhập mã thẻ..." class="text-input" spellcheck="false">
+            </div>
+
+            <div class="chip-preset-grid">
+              <button class="chip-preset active" data-card="CARD_VIP_01">VIP 01</button>
+              <button class="chip-preset" data-card="CARD_CAR_02">Xe 02</button>
+              <button class="chip-preset" data-card="CARD_CAR_03">Xe 03</button>
+              <button class="chip-preset" data-card="CARD_CAR_04">Xe 04</button>
+            </div>
+
+            <div class="action-btn-stack">
+              <button id="btn-tap-nfc" class="btn btn-primary" disabled>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+                  <line x1="2" y1="10" x2="22" y2="10"/>
+                </svg>
+                <span>2. Quét thẻ RFID vào (RF-IN)</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        <!-- PHẦN 2: XE XUẤT BÃI (CHECK-OUT) -->
+        <!-- PHẦN 2: TRẠNG THÁI 4 Ô ĐỖ & XE RA CỔNG -->
         <div class="workflow-section">
           <div class="workflow-title">
             <span class="wf-num">2</span>
-            <span>XE XUẤT BÃI (CHECK-OUT)</span>
+            <span id="checkout-section-title">XE RA HẦM (LÀN TRÁI) &amp; 4 Ô ĐỖ</span>
           </div>
 
-          <div class="slot-picker-label">Chọn vị trí xe muốn ra bãi:</div>
+          <div class="slot-picker-label">Chọn ô có xe 3D để lùi ra trước cổng ra:</div>
           <div class="slot-picker-grid">
             <button class="btn-slot-select" data-slot="A1">A1 <span class="slot-tag" id="tag-A1">Trống</span></button>
             <button class="btn-slot-select" data-slot="A2">A2 <span class="slot-tag" id="tag-A2">Trống</span></button>
@@ -260,27 +293,29 @@
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M19 12H5M12 19l-7-7 7-7"/>
               </svg>
-              <span>3. Cho xe ra cổng</span>
+              <span id="btn-car-exit-label">Cho xe ra trước cổng ra</span>
             </button>
 
-            <button id="btn-tap-exit" class="btn btn-primary" disabled>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="12" y1="1" x2="12" y2="23"/>
-                <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
-              </svg>
-              <span>4. Quét / Trả thẻ ra</span>
-            </button>
+            <div id="sim-checkout-actions" class="action-btn-stack" style="display:none;">
+              <button id="btn-tap-exit" class="btn btn-primary" disabled>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="12" y1="1" x2="12" y2="23"/>
+                  <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+                </svg>
+                <span>4. Quét / Trả thẻ ra (RF-OUT)</span>
+              </button>
 
-            <button id="btn-confirm-payment" class="btn btn-primary" style="background: #059669; border-color: #047857;" disabled>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="20 6 9 17 4 12"/>
-              </svg>
-              <span>5. Đã thu tiền và nhận lại thẻ</span>
-            </button>
+              <button id="btn-confirm-payment" class="btn btn-primary" style="background: #059669; border-color: #047857;" disabled>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="20 6 9 17 4 12"/>
+                </svg>
+                <span>5. Đã thu tiền và nhận lại thẻ</span>
+              </button>
 
-            <button id="btn-toggle-lock-slot" class="btn btn-sub" title="Khóa / Mở khóa bảo trì ô đang chọn (W05 / LED Vàng)">
-              <span>🔧 Khóa / Mở bảo trì ô đang chọn</span>
-            </button>
+              <button id="btn-toggle-lock-slot" class="btn btn-sub" title="Khóa / Mở khóa bảo trì ô đang chọn (W05 / LED Vàng)">
+                <span>🔧 Khóa / Mở bảo trì ô đang chọn</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -317,30 +352,35 @@
           <div id="ack-status-bar" class="ack-meta">ACK gần nhất: Sẵn sàng</div>
         </div>
 
-        <!-- Khối Chẩn Đoán & Kiểm Thử Khẩn Cấp (5 Kịch bản Main PDF) -->
+        <!-- Khối Chẩn Đoán & Khôi Phục An Toàn -->
         <div class="emergency-test-box">
-          <div class="box-title">CHẨN ĐOÁN & THỬ NGHIỆM AN TOÀN</div>
-          <div class="test-btn-grid">
-            <button id="btn-test-fire" class="btn btn-danger-outline" title="Cháy thật (MQ-2 + DHT22 ≥ 55°C): Mở 2 Barie + Bơm R1 + Còi">
-              <span>🔥 Test Cháy (R1)</span>
-            </button>
+          <div class="box-title">AN TOÀN & KHÔI PHỤC SỰ CỐ</div>
+          <div id="hw-wokwi-hint" class="ack-meta" style="margin-bottom:8px;color:#94a3b8;line-height:1.45;">
+            Đang đồng bộ ESP32: mọi thao tác cảm biến, nút <strong>KHAN CAP</strong> &amp; <strong>RESET</strong> thực hiện trực tiếp trên mạch <strong>Wokwi</strong> (hoặc quản lý tập trung trên <strong>Node-RED Dashboard</strong>).
+          </div>
+          <div id="sim-test-buttons" style="display:none;">
+            <div class="test-btn-grid">
+              <button id="btn-test-fire" class="btn btn-danger-outline" title="Cháy thật (MQ-2 + DHT22 ≥ 55°C): Mở 2 Barie + Bơm R1 + Còi">
+                <span>🔥 Test Cháy (R1)</span>
+              </button>
 
-            <button id="btn-test-gas" class="btn btn-warn-outline" title="Sensor Fusion: MQ-2 cao, nhiệt bình thường -> Chỉ bật Quạt hút R2, KHÔNG phun nước">
-              <span>💨 Khí thải (R2)</span>
-            </button>
+              <button id="btn-test-gas" class="btn btn-warn-outline" title="Sensor Fusion: MQ-2 cao, nhiệt bình thường -> Chỉ bật Quạt hút R2, KHÔNG phun nước">
+                <span>💨 Khí thải (R2)</span>
+              </button>
 
-            <button id="btn-test-flood" class="btn btn-info-outline" title="Ngập lụt cấp 2 (≥45 cm): Khóa Barie Vào, Mở Barie Ra, Bơm R3 + Dâng nước 3D">
-              <span>🌊 Ngập L2 (R3)</span>
-            </button>
+              <button id="btn-test-flood" class="btn btn-info-outline" title="Ngập lụt cấp 2 (≥45 cm): Khóa Barie Vào, Mở Barie Ra, Bơm R3 + Dâng nước 3D">
+                <span>🌊 Ngập L2 (R3)</span>
+              </button>
 
-            <button id="btn-test-impact" class="btn btn-danger-outline" title="Va chạm MPU6050 (>2.5g): Đóng băng Barie, Rung trụ, Kích Camera AI">
-              <span>💥 Va chạm MPU</span>
+              <button id="btn-test-impact" class="btn btn-danger-outline" title="Va chạm MPU6050 (>2.5g): Đóng băng Barie, Rung trụ, Kích Camera AI">
+                <span>💥 Va chạm MPU</span>
+              </button>
+            </div>
+
+            <button id="btn-test-dark" class="btn btn-sub" title="Mất điện chiếu sáng (LDR < 20 lux): Làm tối hầm & bật Đèn khẩn cấp R4">
+              <span>🌙 Test Mất điện / Hầm tối (LDR → Đèn R4)</span>
             </button>
           </div>
-
-          <button id="btn-test-dark" class="btn btn-sub" title="Mất điện chiếu sáng (LDR < 20 lux): Làm tối hầm & bật Đèn khẩn cấp R4">
-            <span>🌙 Test Mất điện / Hầm tối (LDR → Đèn R4)</span>
-          </button>
 
           <div class="test-sub-actions">
             <button id="btn-cancel-alarm" class="btn btn-sub" title="Khôi phục trạng thái vận hành an toàn">

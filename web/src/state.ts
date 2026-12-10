@@ -112,6 +112,14 @@ export interface SystemState {
     emgLight: boolean;
   };
   slotDistancesCm: Record<SlotId, number>;
+  gateSensors: {
+    usI1: number;
+    usI2: number;
+    usO1: number;
+    usO2: number;
+    inObstacle: boolean;
+    outObstacle: boolean;
+  };
   lastControlAck: {
     command: string;
     accepted: boolean;
@@ -157,7 +165,7 @@ export const state: SystemState = {
   dispenserState: {
     status: 'IDLE',
     cardSlide: 0,
-    message: 'BẤM NÚT ĐỂ LẤY THẺ'
+    message: 'QUÉT THẺ RF-IN'
   },
   exitTotemState: {
     status: 'IDLE',
@@ -168,7 +176,7 @@ export const state: SystemState = {
   emergency: false,
   emergencyReason: '',
   emergencySource: 'NONE',
-  mq2Value: 120,
+  mq2Value: 100,
   tempC: 28.0,
   humidity: 55.0,
   waterLevelCm: 0,
@@ -193,10 +201,18 @@ export const state: SystemState = {
     B1: 340,
     B2: 340
   },
+  gateSensors: {
+    usI1: 300,
+    usI2: 300,
+    usO1: 300,
+    usO2: 300,
+    inObstacle: false,
+    outObstacle: false
+  },
   lastControlAck: null,
 
   audioMuted: false,
-  currentStepDescription: 'Sẵn sàng. Nhấn "Cho xe đến cổng" để bắt đầu quy trình.',
+  currentStepDescription: 'Bấm "Cho xe vào trước cổng vào" để đưa xe tới Cabin, sau đó quét thẻ MFRC522 (RF-IN) trên Wokwi.',
 
   activeVehicles: [],
   activeSessions: [],
