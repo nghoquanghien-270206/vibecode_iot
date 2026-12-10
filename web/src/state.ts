@@ -1,5 +1,5 @@
 export type SlotId = 'A1' | 'A2' | 'B1' | 'B2';
-export type SlotStatus = 'VACANT' | 'RESERVED' | 'APPROACHING' | 'OCCUPIED';
+export type SlotStatus = 'VACANT' | 'RESERVED' | 'APPROACHING' | 'OCCUPIED' | 'LOCKED';
 export type GateState = 'CLOSED' | 'OPENING' | 'OPEN' | 'CLOSING' | 'EMERGENCY';
 export type SystemMode = 'SIMULATION' | 'HARDWARE';
 
@@ -23,6 +23,7 @@ export type VehiclePhase =
 export interface VehicleEntity {
   id: string;
   cardId: string;
+  plate?: string;
   targetSlot: SlotId | null;
   phase: VehiclePhase;
   color: number;
@@ -34,6 +35,8 @@ export interface ParkingSession {
   id: string;
   cardId: string;
   slotId: SlotId;
+  entryPlate?: string;
+  exitPlate?: string;
   entryTime: number;
   exitTime?: number;
   durationMinutes: number;
@@ -63,9 +66,13 @@ export interface SystemState {
   totalSlots: number;
   slots: Record<SlotId, SlotStatus>;
 
-  // Trạng thái cơ cấu Barie
+  // Trạng thái cơ cấu Barie (Tổng hợp & 2 làn độc lập)
   barrierState: GateState;
   barrierCurrentAngle: number; // Góc thực tế 0 - 90 độ
+  barrierInState: GateState;
+  barrierOutState: GateState;
+  barrierInAngle: number;      // Góc Barie làn vào 0 - 90 độ
+  barrierOutAngle: number;     // Góc Barie làn ra 0 - 90 độ
 
   // Trạng thái thiết bị kiểm soát cổng vào / ra
   dispenserState: {
@@ -81,12 +88,36 @@ export interface SystemState {
     cardId?: string;
   };
 
-  // An toàn & Báo cháy
+  // An toàn, Sensor Fusion & 4 kịch bản khẩn cấp
   emergency: boolean;
   emergencyReason: string;
-  emergencySource: 'HARDWARE' | 'TEST_FLAME' | 'TEST_GAS' | 'NONE';
+  emergencySource: 'HARDWARE' | 'TEST_FLAME' | 'TEST_GAS' | 'TEST_FLOOD' | 'TEST_IMPACT' | 'TEST_DARK' | 'NONE';
   mq2Value: number;
+  tempC: number;
+  humidity: number;
+  waterLevelCm: number;
+  floodLevel: 0 | 1 | 2;
+  lux: number;
+  impactG: number;
+  tiltDeg: number;
+  fireAlert: boolean;
+  gasAlert: boolean;
+  impactAlert: boolean;
+  darkAlert: boolean;
   sprinklerActive: boolean;
+  relays: {
+    firePump: boolean;
+    fan: boolean;
+    drainPump: boolean;
+    emgLight: boolean;
+  };
+  slotDistancesCm: Record<SlotId, number>;
+  lastControlAck: {
+    command: string;
+    accepted: boolean;
+    reason: string;
+    timestamp: number;
+  } | null;
 
   // Âm thanh Web Audio
   audioMuted: boolean;
@@ -118,6 +149,10 @@ export const state: SystemState = {
 
   barrierState: 'CLOSED',
   barrierCurrentAngle: 0,
+  barrierInState: 'CLOSED',
+  barrierOutState: 'CLOSED',
+  barrierInAngle: 0,
+  barrierOutAngle: 0,
 
   dispenserState: {
     status: 'IDLE',
@@ -134,7 +169,31 @@ export const state: SystemState = {
   emergencyReason: '',
   emergencySource: 'NONE',
   mq2Value: 120,
+  tempC: 28.0,
+  humidity: 55.0,
+  waterLevelCm: 0,
+  floodLevel: 0,
+  lux: 120,
+  impactG: 1.0,
+  tiltDeg: 0,
+  fireAlert: false,
+  gasAlert: false,
+  impactAlert: false,
+  darkAlert: false,
   sprinklerActive: false,
+  relays: {
+    firePump: false,
+    fan: false,
+    drainPump: false,
+    emgLight: false
+  },
+  slotDistancesCm: {
+    A1: 340,
+    A2: 340,
+    B1: 340,
+    B2: 340
+  },
+  lastControlAck: null,
 
   audioMuted: false,
   currentStepDescription: 'Sẵn sàng. Nhấn "Cho xe đến cổng" để bắt đầu quy trình.',
@@ -153,9 +212,9 @@ export function subscribeState(listener: StateListener) {
 }
 
 export function notifyStateChange() {
-  // Cập nhật số chỗ trống tự động dựa trên slot status
+  // Cập nhật số chỗ trống tự động dựa trên slot status (kể cả ô LOCKED bảo trì)
   const occupiedCount = Object.values(state.slots).filter(
-    (s) => s === 'OCCUPIED' || s === 'APPROACHING' || s === 'RESERVED'
+    (s) => s === 'OCCUPIED' || s === 'APPROACHING' || s === 'RESERVED' || s === 'LOCKED'
   ).length;
   state.freeSlots = Math.max(0, 4 - occupiedCount);
 

@@ -47,8 +47,16 @@ export class ParkingController {
   // BƯỚC 1: YÊU CẦU "CHO XE ĐẾN CỔNG"
   // ==========================================
   public requestCarApproach(cardId: string = ''): boolean {
+    if (state.floodLevel >= 2) {
+      addLog('ALARM', 'Hầm ngập cấp 2! Barie làn vào đã khóa cứng, cấm xe mới xuống hầm.', 'DANGER');
+      return false;
+    }
+    if (state.impactAlert) {
+      addLog('ALARM', 'Trụ barie đang có cảnh báo va chạm MPU6050! Đã khóa quy trình tự động.', 'DANGER');
+      return false;
+    }
     if (state.emergency) {
-      addLog('ALARM', 'Hệ thống đang trong tình trạng báo cháy khẩn cấp! Không thể điều xe vào.', 'DANGER');
+      addLog('ALARM', 'Hệ thống đang trong tình trạng báo động khẩn cấp! Không thể điều xe vào.', 'DANGER');
       return false;
     }
 
@@ -142,6 +150,15 @@ export class ParkingController {
       assignedCard = demoPool.find(c => !activeCards.has(c)) || 'CARD_VIP_01';
     }
     movement.entity.cardId = assignedCard;
+    if (!movement.entity.plate) {
+      const demoPlates: Record<string, string> = {
+        CARD_VIP_01: '51F-888.01',
+        CARD_CAR_02: '51G-234.56',
+        CARD_CAR_03: '51H-678.90',
+        CARD_CAR_04: '30A-123.45'
+      };
+      movement.entity.plate = demoPlates[assignedCard] || `51F-${Math.floor(100 + Math.random() * 899)}.${Math.floor(10 + Math.random() * 89)}`;
+    }
 
     if (state.freeSlots <= 0) {
       movement.entity.phase = 'REJECTED';
@@ -182,8 +199,12 @@ export class ParkingController {
   // BƯỚC 3: YÊU CẦU XE RA BÃI (CHECK-OUT)
   // ==========================================
   public requestCarExit(slotId: SlotId): boolean {
-    if (state.emergency) {
-      addLog('ALARM', 'Đang báo cháy! Tất cả xe có thể tự do di tản.', 'DANGER');
+    if (state.impactAlert) {
+      addLog('ALARM', 'Trụ barie vừa chịu va chạm MPU6050! Đã khóa quy trình tự động chờ kiểm tra.', 'DANGER');
+      return false;
+    }
+    if (state.emergency && state.floodLevel < 2) {
+      addLog('ALARM', 'Đang báo cháy! Tất cả xe có thể tự do di tản qua barie đang mở.', 'DANGER');
       return false;
     }
 
@@ -307,42 +328,91 @@ export class ParkingController {
     exitWaitingMovement.cardHeldByDriver = true;
     state.exitTotemState.status = 'APPROVED';
     state.exitTotemState.message = 'ĐÃ THANH TOÁN - MỜI ĐI';
-    addLog('BILL', `Xe [${targetCard || ''}] ĐÃ XÁC NHẬN THANH TOÁN -> Mở Barie xuất bãi.`, 'SUCCESS');
-    state.currentStepDescription = 'Đã xác nhận thu tiền. Đang mở Barie gập để xe rời bãi...';
-    this.openBarrier();
+    addLog('BILL', `Xe [${targetCard || ''}] ĐÃ XÁC NHẬN THANH TOÁN -> Mở Barie làn ra xuất bãi.`, 'SUCCESS');
+    state.currentStepDescription = 'Đã xác nhận thu tiền. Đang mở Barie làn ra để xe rời bãi...';
+    this.openBarrier('OUT');
     notifyStateChange();
     return true;
   }
 
   // ==========================================
-  // ĐIỀU KHIỂN CƠ CẤU THANH CHẮN BARIE
+  // ĐIỀU KHIỂN CƠ CẤU 2 THANH CHẮN BARIE ĐỘC LẬP
   // ==========================================
-  public openBarrier() {
-    if (state.barrierState !== 'OPEN' && state.barrierState !== 'OPENING') {
-      state.barrierState = 'OPENING';
+  public openBarrier(lane: 'IN' | 'OUT' | 'BOTH' = 'BOTH') {
+    if (state.impactAlert) {
+      addLog('ALARM', 'Bỏ qua lệnh mở Barie: Hệ thống đang khóa cơ cấu do va chạm MPU6050 (Mức 1).', 'WARNING');
+      return;
+    }
+    if (lane === 'IN' && state.floodLevel >= 2) {
+      addLog('ALARM', 'Từ chối mở Barie làn vào: Đang ngập hầm cấp 2 (Interlock Mức 1).', 'WARNING');
+      return;
+    }
+
+    let changed = false;
+    if (lane === 'IN' || lane === 'BOTH') {
+      if (state.barrierInState !== 'OPEN' && state.barrierInState !== 'OPENING' && state.floodLevel < 2) {
+        state.barrierInState = 'OPENING';
+        changed = true;
+      }
+    }
+    if (lane === 'OUT' || lane === 'BOTH') {
+      if (state.barrierOutState !== 'OPEN' && state.barrierOutState !== 'OPENING') {
+        state.barrierOutState = 'OPENING';
+        changed = true;
+      }
+    }
+    if (changed) {
+      if (!state.emergency) state.barrierState = 'OPENING';
       soundFx.playGateBeep();
       notifyStateChange();
     }
   }
 
-  public closeBarrier() {
-    if (state.emergency) return;
-    if (state.barrierState !== 'CLOSED' && state.barrierState !== 'CLOSING') {
-      state.barrierState = 'CLOSING';
+  public closeBarrier(lane: 'IN' | 'OUT' | 'BOTH' = 'BOTH') {
+    if (state.impactAlert) return;
+    if (state.emergency && !(state.floodLevel >= 2 && lane === 'IN')) return;
+
+    let changed = false;
+    if (lane === 'IN' || lane === 'BOTH') {
+      if (state.barrierInState !== 'CLOSED' && state.barrierInState !== 'CLOSING') {
+        state.barrierInState = 'CLOSING';
+        changed = true;
+      }
+    }
+    if (lane === 'OUT' || lane === 'BOTH') {
+      if (state.barrierOutState !== 'CLOSED' && state.barrierOutState !== 'CLOSING' && state.floodLevel < 2) {
+        state.barrierOutState = 'CLOSING';
+        changed = true;
+      }
+    }
+    if (changed) {
+      if (!state.emergency) state.barrierState = 'CLOSING';
       soundFx.playGateBeep();
       notifyStateChange();
     }
   }
 
   // ==========================================
-  // XỬ LÝ KHẨN CẤP / BÁO CHÁY / GAS MQ-2
+  // XỬ LÝ KHẨN CẤP: CHÁY / KHÍ THẢI / NGẬP LỤT / VA CHẠM / MẤT ĐIỆN
   // ==========================================
-  public triggerEmergency(source: 'TEST_FLAME' | 'TEST_GAS' | 'HARDWARE', reason: string) {
+  public triggerEmergency(
+    source: 'TEST_FLAME' | 'TEST_GAS' | 'TEST_FLOOD' | 'TEST_IMPACT' | 'TEST_DARK' | 'HARDWARE',
+    reason: string
+  ) {
     state.emergency = true;
-    if (state.mode === 'SIMULATION') state.sprinklerActive = true;
+    state.fireAlert = (source === 'TEST_FLAME' || source === 'HARDWARE' || source === 'TEST_GAS');
+    if (state.mode === 'SIMULATION' && state.fireAlert) {
+      state.mq2Value = Math.max(state.mq2Value, 780);
+      state.tempC = Math.max(state.tempC, 68.5);
+      state.sprinklerActive = true;
+      state.relays.firePump = true;
+      state.relays.emgLight = true;
+    }
     state.emergencyReason = reason;
     state.emergencySource = source;
     state.barrierState = 'EMERGENCY';
+    state.barrierInState = 'EMERGENCY';
+    state.barrierOutState = 'EMERGENCY';
 
     soundFx.startEmergencySiren();
 
@@ -351,22 +421,129 @@ export class ParkingController {
     notifyStateChange();
   }
 
-  public resetEmergency(): boolean {
-    if (!state.emergency) return false;
+  public triggerGasWarning(mq2: number = 640, tempC: number = 31.5) {
+    state.gasAlert = true;
+    state.mq2Value = mq2;
+    state.tempC = tempC;
+    state.relays.fan = true;
+    state.relays.firePump = false;
+    state.sprinklerActive = false;
+    addLog('ALARM', `⚠️ [SENSOR FUSION] MQ-2 cao (${mq2} ADC) nhưng nhiệt độ bình thường (${tempC.toFixed(1)}°C) -> Bật Quạt hút R2, KHÔNG phun nước chữa cháy!`, 'WARNING');
+    state.currentStepDescription = `⚠️ Cảnh báo khí thải/gas (${mq2} ADC, ${tempC.toFixed(1)}°C): Quạt hút thông gió R2 đang chạy (chống báo cháy giả).`;
+    notifyStateChange();
+  }
 
-    if (state.mode === 'HARDWARE' && state.mq2Value >= 500) {
+  public triggerFlood(level: 1 | 2, waterCm?: number) {
+    state.floodLevel = level;
+    state.waterLevelCm = waterCm ?? (level === 2 ? 55 : 28);
+    state.relays.drainPump = true;
+
+    if (level === 1) {
+      addLog('ALARM', `💧 [NGẬP CẤP 1] Mực nước ${state.waterLevelCm} cm (≥ 20 cm) -> Tự động bật Bơm thoát nước R3.`, 'WARNING');
+      state.currentStepDescription = `💧 Cảnh báo ngập nhẹ (${state.waterLevelCm} cm): Đã kích hoạt Bơm thoát nước R3.`;
+      notifyStateChange();
+      return;
+    }
+
+    // Cấp 2 (>= 45 cm): Khóa Barie vào, Mở toang Barie ra, giữ bơm R3 + bật đèn KC R4 + hú còi
+    state.emergency = true;
+    state.emergencySource = state.mode === 'HARDWARE' ? 'HARDWARE' : 'TEST_FLOOD';
+    state.emergencyReason = `NGẬP LỤT HẦM CẤP 2 (${state.waterLevelCm} cm) — Khóa Barie Vào, Mở Barie Ra thoát hiểm & Bơm R3 tối đa!`;
+    state.relays.emgLight = true;
+    state.barrierState = 'EMERGENCY';
+    state.barrierInState = 'CLOSING';
+    state.barrierOutState = 'EMERGENCY';
+
+    soundFx.startEmergencySiren();
+    addLog('ALARM', `🌊 [NGẬP LỤT CẤP 2] Nước dâng ${state.waterLevelCm} cm! Khóa Barie Vào, Mở Barie Ra thoát hiểm, bật Bơm R3 + Đèn KC R4!`, 'DANGER');
+    state.currentStepDescription = `🌊 NGẬP LỤT CẤP 2 (${state.waterLevelCm} cm): Cấm xe xuống hầm, mở Barie Ra cho xe thoát hiểm!`;
+    notifyStateChange();
+  }
+
+  public triggerImpact(impactG: number = 3.2, tiltDeg: number = 26) {
+    state.impactAlert = true;
+    state.impactG = impactG;
+    state.tiltDeg = tiltDeg;
+    state.emergency = true;
+    state.emergencySource = state.mode === 'HARDWARE' ? 'HARDWARE' : 'TEST_IMPACT';
+    state.emergencyReason = `VA CHẠM TRỤ BARIE (${impactG.toFixed(1)}g / nghiêng ${tiltDeg.toFixed(0)}°) — Khóa cơ cấu Motor & Kích chụp Camera AI!`;
+    state.relays.emgLight = true;
+    state.barrierState = 'EMERGENCY';
+
+    soundFx.startEmergencySiren();
+    addLog('ALARM', `💥 [VA CHẠM MPU6050] Gia tốc ${impactG.toFixed(1)}g, góc nghiêng ${tiltDeg.toFixed(0)}°! Đóng băng Barie, bật Đèn KC R4 & gọi Camera AI chụp biển số!`, 'DANGER');
+    state.currentStepDescription = `💥 VA CHẠM TRỤ BARIE (${impactG.toFixed(1)}g): Đã khóa motor tránh kẹp hỏng & ghi nhận sự cố!`;
+    notifyStateChange();
+  }
+
+  public setDarkMode(isDark: boolean, lux?: number) {
+    state.darkAlert = isDark;
+    state.lux = lux ?? (isDark ? 8 : 120);
+    state.relays.emgLight = isDark || state.emergency || state.floodLevel >= 2 || state.impactAlert;
+    if (isDark) {
+      addLog('SENSOR', `🌙 [MẤT ĐIỆN CHIẾU SÁNG] Cường độ sáng giảm còn ${state.lux} lux (< 20 lux) -> Tự động bật Đèn khẩn cấp R4!`, 'WARNING');
+      state.currentStepDescription = `🌙 Hầm tối (${state.lux} lux): Đã tự động kích hoạt hệ thống Đèn chiếu sáng khẩn cấp & chỉ dẫn EXIT (R4).`;
+    } else {
+      addLog('SENSOR', `☀️ [ĐỦ ÁNH SÁNG] Cường độ sáng phục hồi (${state.lux} lux) -> Tắt chế độ tối.`, 'SUCCESS');
+      if (!state.emergency) {
+        state.currentStepDescription = 'Chiếu sáng hầm xe đã ổn định trở lại.';
+      }
+    }
+    notifyStateChange();
+  }
+
+  public toggleSlotLock(slotId: SlotId): boolean {
+    if (state.slots[slotId] === 'OCCUPIED' || state.slots[slotId] === 'APPROACHING') {
+      addLog('SYS', `Không thể khóa bảo trì ô [${slotId}] vì đang có xe sử dụng.`, 'WARNING');
+      return false;
+    }
+    const willLock = state.slots[slotId] !== 'LOCKED';
+    state.slots[slotId] = willLock ? 'LOCKED' : 'VACANT';
+    addLog('SYS', willLock ? `🔧 [BẢO TRÌ] Đã khóa ô đỗ [${slotId}] (LED Vàng).` : `✅ [BẢO TRÌ] Đã mở khóa ô đỗ [${slotId}] (Sẵn sàng đón xe).`, willLock ? 'WARNING' : 'SUCCESS');
+    notifyStateChange();
+    return true;
+  }
+
+  public resetEmergency(): boolean {
+    const hasAnyAlert = state.emergency || state.fireAlert || state.gasAlert || state.floodLevel > 0 || state.impactAlert || state.darkAlert;
+    if (!hasAnyAlert) return false;
+
+    if (state.mode === 'HARDWARE' && state.fireAlert && state.mq2Value >= 500) {
       addLog('ALARM', 'Không thể hủy báo động: Nồng độ khói gas MQ-2 phần cứng vẫn vượt ngưỡng nguy hiểm!', 'WARNING');
       return false;
     }
 
+    const wasEmergency = state.emergency;
     state.emergency = false;
+    state.fireAlert = false;
+    state.gasAlert = false;
+    state.floodLevel = 0;
+    state.waterLevelCm = 0;
+    state.impactAlert = false;
+    state.impactG = 1.0;
+    state.tiltDeg = 0;
     state.sprinklerActive = false;
+    state.relays.firePump = false;
+    state.relays.fan = false;
+    state.relays.drainPump = false;
+    if (state.mode === 'SIMULATION') {
+      state.mq2Value = 120;
+      state.tempC = 28.0;
+      state.darkAlert = false;
+      state.lux = 120;
+    }
+    state.relays.emgLight = state.darkAlert;
     state.emergencyReason = '';
     state.emergencySource = 'NONE';
-    state.barrierState = state.mode === 'HARDWARE' ? 'OPENING' : 'CLOSING';
+    if (wasEmergency) {
+      const nextGateState = state.mode === 'HARDWARE' ? 'OPENING' : 'CLOSING';
+      state.barrierState = nextGateState;
+      state.barrierInState = nextGateState;
+      state.barrierOutState = nextGateState;
+    }
 
     soundFx.stopEmergencySiren();
-    addLog('ALARM', 'Đã xác nhận an toàn. Hủy trạng thái khẩn cấp, khôi phục vận hành.', 'SUCCESS');
+    addLog('ALARM', 'Đã xác nhận an toàn. Hủy trạng thái khẩn cấp, khôi phục vận hành bình thường.', 'SUCCESS');
     state.currentStepDescription = 'Hệ thống an toàn. Đã khôi phục vận hành bình thường.';
     notifyStateChange();
     return true;
@@ -402,6 +579,9 @@ export class ParkingController {
         const slot = payload.slot_id as SlotId;
         if (!['A1', 'A2', 'B1', 'B2'].includes(slot)) return;
         movement.entity.cardId = cardId;
+        if (payload.plate_formatted || payload.entry_plate || payload.plate) {
+          movement.entity.plate = String(payload.plate_formatted || payload.entry_plate || payload.plate);
+        }
         movement.gateCommandId = String(payload.gate_command_id || payload.commandId || payload.request_id || '');
         state.slots[slot] = 'APPROACHING';
         movement.entity.targetSlot = slot;
@@ -410,8 +590,10 @@ export class ParkingController {
         state.dispenserState.message = 'ĐANG CẤP THẺ...';
         addLog('NFC', `[CẤP THẺ THÀNH CÔNG] Thẻ [${cardId}] -> Mở cổng vào ô [${slot}] (cmd: ${movement.gateCommandId})`, 'SUCCESS');
         state.currentStepDescription = `Cấp thẻ [${cardId}] thành công. Xe chuẩn bị tiến vào ô ${slot}...`;
-        const cardPreviewNum = document.getElementById('preview-card-num');
-        if (cardPreviewNum) cardPreviewNum.textContent = cardId;
+        if (typeof document !== 'undefined') {
+          const cardPreviewNum = document.getElementById('preview-card-num');
+          if (cardPreviewNum) cardPreviewNum.textContent = cardId;
+        }
       }
 
     } else if (eventName === 'CARD_RECOVERED') {
@@ -423,6 +605,12 @@ export class ParkingController {
     } else if (eventName === 'COMMAND_ACK') {
       const cmd = payload.command;
       const accepted = payload.accepted;
+      state.lastControlAck = {
+        command: String(cmd || 'UNKNOWN'),
+        accepted: accepted !== false,
+        reason: String(payload.reason || (accepted === false ? 'Bị chặn bởi Interlock' : 'Đã thực thi')),
+        timestamp: Date.now()
+      };
       if (cmd === 'SET_EXIT_UID') {
         if (accepted && payload.turn_id && this.pendingExitAssignment && payload.turn_id === this.pendingExitAssignment.turnId) {
           this.pendingExitAssignment.confirmed = true;
@@ -433,6 +621,8 @@ export class ParkingController {
         } else if (!accepted && payload.turn_id && this.pendingExitAssignment && payload.turn_id === this.pendingExitAssignment.turnId) {
           addLog('SYS', `ESP32 từ chối gán xe ra cabin: ${payload.card_id || ''}`, 'WARNING');
         }
+      } else {
+        addLog('SYS', `[ACK ${cmd}] ${state.lastControlAck.reason}`, accepted === false ? 'WARNING' : 'SUCCESS');
       }
 
     } else if (eventName === 'REQUEST_REJECTED') {
@@ -495,17 +685,82 @@ export class ParkingController {
       }
 
     } else if (eventName === 'BARRIER_OPENED') {
-      this.openBarrier();
+      const lane = (payload.lane === 'IN' || payload.lane === 'OUT') ? payload.lane : 'BOTH';
+      this.openBarrier(lane);
     } else if (eventName === 'BARRIER_CLOSED') {
-      this.closeBarrier();
-      if (this.pendingExitAssignment) {
+      const lane = (payload.lane === 'IN' || payload.lane === 'OUT') ? payload.lane : 'BOTH';
+      this.closeBarrier(lane);
+      if (lane !== 'IN' && this.pendingExitAssignment) {
         this.pendingExitAssignment = null;
         this.currentCabinTurnId = '';
       }
     } else if (eventName === 'EMERGENCY_ALERT') {
-      this.triggerEmergency('HARDWARE', payload.cause || 'Khói gas MQ-2 vượt ngưỡng');
+      state.relays.firePump = true;
+      state.relays.emgLight = true;
+      this.triggerEmergency('HARDWARE', payload.cause || 'Cháy thật (Sensor Fusion MQ-2 + DHT22)');
     } else if (eventName === 'EMERGENCY_RESOLVED') {
       this.resetEmergency();
+    } else if (eventName === 'GAS_WARNING') {
+      this.triggerGasWarning(
+        typeof payload.mq2_value === 'number' ? payload.mq2_value : Math.max(state.mq2Value, 580),
+        typeof payload.temp_c === 'number' ? payload.temp_c : state.tempC
+      );
+    } else if (eventName === 'GAS_CLEARED') {
+      state.gasAlert = false;
+      state.relays.fan = false;
+      addLog('SENSOR', 'Nồng độ khí thải MQ-2 đã giảm về mức an toàn. Quạt hút R2 tắt.', 'SUCCESS');
+    } else if (eventName === 'FLOOD_WARNING') {
+      this.triggerFlood(1, typeof payload.water_level_cm === 'number' ? payload.water_level_cm : 25);
+    } else if (eventName === 'EMERGENCY_FLOOD') {
+      this.triggerFlood(2, typeof payload.water_level_cm === 'number' ? payload.water_level_cm : 50);
+    } else if (eventName === 'FLOOD_CLEARED') {
+      state.floodLevel = 0;
+      state.waterLevelCm = typeof payload.water_level_cm === 'number' ? payload.water_level_cm : 0;
+      state.relays.drainPump = false;
+      addLog('SENSOR', 'Mực nước hầm đã rút an toàn (< 10 cm). Tắt bơm thoát nước R3.', 'SUCCESS');
+      if (state.emergency && !state.fireAlert && !state.impactAlert) {
+        this.resetEmergency();
+      }
+    } else if (eventName === 'IMPACT_ALERT') {
+      this.triggerImpact(
+        typeof payload.impact_g === 'number' ? payload.impact_g : 3.0,
+        typeof payload.tilt_deg === 'number' ? payload.tilt_deg : 25
+      );
+    } else if (eventName === 'DARK_ALERT') {
+      this.setDarkMode(payload.dark !== false, typeof payload.lux === 'number' ? payload.lux : 8);
+    } else if (eventName === 'SLOT_LOCK_UPDATED') {
+      const slot = payload.slot_id as SlotId;
+      if (['A1', 'A2', 'B1', 'B2'].includes(slot)) {
+        if (payload.locked) {
+          state.slots[slot] = 'LOCKED';
+          addLog('SYS', `🔧 Ô [${slot}] đã được khóa bảo trì từ Dashboard.`, 'WARNING');
+        } else if (state.slots[slot] === 'LOCKED') {
+          state.slots[slot] = 'VACANT';
+          addLog('SYS', `✅ Ô [${slot}] đã được mở khóa bảo trì.`, 'SUCCESS');
+        }
+      }
+    } else if (eventName === 'PLATE_ASSIGNED') {
+      const plate = String(payload.plate_formatted || payload.plate || '');
+      const cardId = payload.card_id;
+      const slotId = payload.slot_id;
+      if (plate) {
+        const move = Array.from(this.activeMovements.values()).find(
+          (m) => (cardId && m.entity.cardId === cardId) || (slotId && m.entity.targetSlot === slotId)
+        );
+        if (move) move.entity.plate = plate;
+        const sess = state.activeSessions.find(
+          (s) => s.status === 'ACTIVE' && ((cardId && s.cardId === cardId) || (slotId && s.slotId === slotId))
+        );
+        if (sess) sess.entryPlate = plate;
+        addLog('SYS', `📷 [AI BIỂN SỐ] Gán biển số [${plate}] cho xe [${cardId || slotId || ''}]`, 'SUCCESS');
+      }
+    } else if (eventName === 'PLATE_MISMATCH') {
+      soundFx.playNfcReject();
+      state.exitTotemState.message = 'BIỂN SỐ KHÔNG KHỚP!';
+      addLog('ALARM', `🚫 [SAI BIỂN SỐ] Vào: ${payload.entry_plate || '?'} ≠ Ra: ${payload.exit_plate || '?'} -> Chặn xuất bãi, yêu cầu bảo vệ duyệt thủ công!`, 'DANGER');
+      state.currentStepDescription = `🚫 BIỂN SỐ KHÔNG KHỚP (${payload.entry_plate || '?'} ≠ ${payload.exit_plate || '?'})! Cần bảo vệ xác minh.`;
+    } else if (eventName === 'LOST_CARD_PROCESSED') {
+      addLog('BILL', `🪪 [MẤT THẺ] Đã giải phóng xe [${payload.plate || payload.slot_id || ''}] thẻ [${payload.card_id || ''}]`, 'WARNING');
     }
 
     notifyStateChange();
@@ -533,21 +788,55 @@ export class ParkingController {
   }
 
   private updateBarrierPhysics(dt: number) {
+    // Mức 1 Va chạm MPU6050: Đóng băng cả 2 Barie tránh kẹp hỏng motor
+    if (state.impactAlert) return;
+
     const openSpeed = state.emergency ? 140 : 65;
     const closeSpeed = 45;
 
-    if (state.barrierState === 'OPENING' || state.barrierState === 'EMERGENCY') {
-      state.barrierCurrentAngle += openSpeed * dt;
-      if (state.barrierCurrentAngle >= 90) {
-        state.barrierCurrentAngle = 90;
-        if (!state.emergency) state.barrierState = 'OPEN';
+    const stepGate = (
+      gateState: 'CLOSED' | 'OPENING' | 'OPEN' | 'CLOSING' | 'EMERGENCY',
+      angle: number,
+      holdEmergencyOpen: boolean
+    ): { nextState: 'CLOSED' | 'OPENING' | 'OPEN' | 'CLOSING' | 'EMERGENCY'; nextAngle: number } => {
+      let nextState = gateState;
+      let nextAngle = angle;
+      if (gateState === 'OPENING' || gateState === 'EMERGENCY') {
+        nextAngle += openSpeed * dt;
+        if (nextAngle >= 90) {
+          nextAngle = 90;
+          if (!holdEmergencyOpen) nextState = 'OPEN';
+        }
+      } else if (gateState === 'CLOSING') {
+        nextAngle -= closeSpeed * dt;
+        if (nextAngle <= 0) {
+          nextAngle = 0;
+          nextState = 'CLOSED';
+        }
       }
-    } else if (state.barrierState === 'CLOSING') {
-      state.barrierCurrentAngle -= closeSpeed * dt;
-      if (state.barrierCurrentAngle <= 0) {
-        state.barrierCurrentAngle = 0;
-        state.barrierState = 'CLOSED';
-      }
+      return { nextState, nextAngle };
+    };
+
+    const inStep = stepGate(state.barrierInState, state.barrierInAngle, state.emergency && state.floodLevel < 2);
+    state.barrierInState = inStep.nextState;
+    state.barrierInAngle = inStep.nextAngle;
+
+    const outStep = stepGate(state.barrierOutState, state.barrierOutAngle, state.emergency);
+    state.barrierOutState = outStep.nextState;
+    state.barrierOutAngle = outStep.nextAngle;
+
+    // Giữ đồng bộ trường tổng hợp barrierCurrentAngle & barrierState cho tương thích ngược
+    state.barrierCurrentAngle = Math.max(state.barrierInAngle, state.barrierOutAngle);
+    if (state.emergency) {
+      state.barrierState = 'EMERGENCY';
+    } else if (state.barrierInState === 'OPENING' || state.barrierOutState === 'OPENING') {
+      state.barrierState = 'OPENING';
+    } else if (state.barrierInState === 'OPEN' || state.barrierOutState === 'OPEN') {
+      state.barrierState = 'OPEN';
+    } else if (state.barrierInState === 'CLOSING' || state.barrierOutState === 'CLOSING') {
+      state.barrierState = 'CLOSING';
+    } else {
+      state.barrierState = 'CLOSED';
     }
   }
 
@@ -653,13 +942,13 @@ export class ParkingController {
         move.interactionStage = 'IDLE';
         if (move.direction === 'ENTRY' && move.entity.phase !== 'REJECTED') {
           move.entity.phase = 'WAITING_GATE_OPEN';
-          this.openBarrier();
-          state.currentStepDescription = `Thẻ hợp lệ. Đang nâng Barie gập để xe vào ô ${move.entity.targetSlot}...`;
+          this.openBarrier('IN');
+          state.currentStepDescription = `Thẻ hợp lệ. Đang nâng Barie làn vào để xe vào ô ${move.entity.targetSlot}...`;
           notifyStateChange();
         } else if (move.direction === 'EXIT') {
           move.entity.phase = 'WAITING_GATE_OPEN';
-          this.openBarrier();
-          state.currentStepDescription = 'Đã hoàn tất thanh toán. Đang nâng Barie gập để xe rời bãi...';
+          this.openBarrier('OUT');
+          state.currentStepDescription = 'Đã hoàn tất thanh toán. Đang nâng Barie làn ra để xe rời bãi...';
           notifyStateChange();
         }
       }
@@ -716,7 +1005,8 @@ export class ParkingController {
 
     // Nếu đang chờ Barie mở đủ (> 80 độ) mới được tiến hành tiếp
     if (entity.phase === 'WAITING_GATE_OPEN') {
-      if (state.barrierCurrentAngle >= 80) {
+      const gateAngle = move.direction === 'ENTRY' ? state.barrierInAngle : state.barrierOutAngle;
+      if (gateAngle >= 80) {
         if (move.direction === 'ENTRY' && entity.targetSlot) {
           move.trajectory = KinematicsEngine.generateEntryTrajectory(entity.targetSlot);
           move.currentDist = 0;
@@ -787,7 +1077,7 @@ export class ParkingController {
             source: '3D_VIRTUAL_SENSOR'
           });
         } else {
-          this.closeBarrier();
+          this.closeBarrier(move.direction === 'ENTRY' ? 'IN' : 'OUT');
         }
       }
     }
@@ -842,6 +1132,7 @@ export class ParkingController {
           id: `sess_${Date.now()}`,
           cardId: entity.cardId,
           slotId: entity.targetSlot,
+          entryPlate: entity.plate,
           entryTime: Date.now(),
           durationMinutes: 0,
           fee: 0,

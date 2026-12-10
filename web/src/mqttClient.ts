@@ -37,7 +37,19 @@ export function initMQTT() {
     pending.set(request_id, { command, timer });
 
     // Các lệnh yêu cầu nghiệp vụ đưa về topic requests, lệnh phần cứng gửi vào commands
-    const isRequest = command === 'SCAN_NFC' || command === 'DISPENSE_CARD' || command === 'VEHICLE_CLEARED' || command === 'CONFIRM_PAYMENT' || command === 'CANCEL_PAYMENT' || command === 'RECOVER_CARD' || command === 'CONFIRM_CARD_DISPENSED';
+    const isRequest =
+      command === 'SCAN_NFC' ||
+      command === 'DISPENSE_CARD' ||
+      command === 'VEHICLE_CLEARED' ||
+      command === 'CONFIRM_PAYMENT' ||
+      command === 'CANCEL_PAYMENT' ||
+      command === 'RECOVER_CARD' ||
+      command === 'CONFIRM_CARD_DISPENSED' ||
+      command === 'SET_PLATE' ||
+      command === 'HANDLE_LOST_CARD' ||
+      command === 'LOCK_SLOT' ||
+      command === 'UNLOCK_SLOT' ||
+      command === 'UPDATE_CONFIG';
     const destination = isRequest ? 'hcmus/iot/smartparking/requests' : TOPIC_COMMANDS;
 
     client.publish(destination, JSON.stringify({ ...payload, request_id }), { qos: 0, retain: false }, err => {
@@ -117,37 +129,95 @@ export function initMQTT() {
 
 function handleHardwareStatus(data: any) {
   if (state.mode !== 'HARDWARE') return;
-  // Luôn cập nhật MQ-2 để hiển thị trên HUD
-  if (typeof data.mq2_value === 'number') {
-    state.mq2Value = data.mq2_value;
+
+  // Cập nhật các cảm biến môi trường & an toàn
+  if (typeof data.mq2_value === 'number') state.mq2Value = data.mq2_value;
+  if (typeof data.temp_c === 'number') state.tempC = data.temp_c;
+  if (typeof data.humidity === 'number') state.humidity = data.humidity;
+  if (typeof data.water_level_cm === 'number') state.waterLevelCm = data.water_level_cm;
+  if (data.flood_level === 0 || data.flood_level === 1 || data.flood_level === 2) state.floodLevel = data.flood_level;
+  if (typeof data.lux === 'number') state.lux = data.lux;
+  if (typeof data.impact_g === 'number') state.impactG = data.impact_g;
+  if (typeof data.tilt_deg === 'number') state.tiltDeg = data.tilt_deg;
+
+  if (typeof data.fire_alert === 'boolean') state.fireAlert = data.fire_alert;
+  if (typeof data.gas_alert === 'boolean') state.gasAlert = data.gas_alert;
+  if (typeof data.impact_alert === 'boolean') state.impactAlert = data.impact_alert;
+  if (typeof data.dark_alert === 'boolean') state.darkAlert = data.dark_alert;
+
+  if (data.relays && typeof data.relays === 'object') {
+    if (typeof data.relays.fire_pump === 'boolean') state.relays.firePump = data.relays.fire_pump;
+    if (typeof data.relays.fan === 'boolean') state.relays.fan = data.relays.fan;
+    if (typeof data.relays.drain_pump === 'boolean') state.relays.drainPump = data.relays.drain_pump;
+    if (typeof data.relays.emg_light === 'boolean') state.relays.emgLight = data.relays.emg_light;
   }
 
-  // Ở CHẾ ĐỘ PHẦN CỨNG: Đồng bộ trạng thái từ vi điều khiển
+  if (data.slot_distances_cm && typeof data.slot_distances_cm === 'object') {
+    (['A1', 'A2', 'B1', 'B2'] as SlotId[]).forEach((id) => {
+      if (typeof data.slot_distances_cm[id] === 'number') {
+        state.slotDistancesCm[id] = data.slot_distances_cm[id];
+      }
+    });
+  }
+
+  // Ở CHẾ ĐỘ PHẦN CỨNG: Đồng bộ trạng thái chỗ trống & 2 Barie độc lập từ vi điều khiển
   if (typeof data.free_slots === 'number') state.freeSlots = data.free_slots;
   if (typeof data.total_slots === 'number') state.totalSlots = data.total_slots;
 
-  if (typeof data.barrier_open === 'boolean') {
-    if (data.barrier_open && state.barrierState !== 'OPEN' && !state.emergency) {
+  const hasDualBarriers = typeof data.barrier_in_open === 'boolean' || typeof data.barrier_out_open === 'boolean';
+  if (hasDualBarriers && !state.impactAlert) {
+    if (typeof data.barrier_in_open === 'boolean') {
+      if (data.barrier_in_open && state.barrierInState !== 'OPEN') {
+        state.barrierInState = state.emergency && state.floodLevel < 2 ? 'EMERGENCY' : 'OPENING';
+      } else if (!data.barrier_in_open && state.barrierInState !== 'CLOSED') {
+        state.barrierInState = 'CLOSING';
+      }
+    }
+    if (typeof data.barrier_out_open === 'boolean') {
+      if (data.barrier_out_open && state.barrierOutState !== 'OPEN') {
+        state.barrierOutState = state.emergency ? 'EMERGENCY' : 'OPENING';
+      } else if (!data.barrier_out_open && state.barrierOutState !== 'CLOSED' && !state.emergency) {
+        state.barrierOutState = 'CLOSING';
+      }
+    }
+  } else if (typeof data.barrier_open === 'boolean' && !state.emergency && !state.impactAlert) {
+    if (data.barrier_open && state.barrierState !== 'OPEN') {
       state.barrierState = 'OPENING';
-    } else if (!data.barrier_open && state.barrierState !== 'CLOSED' && !state.emergency) {
+      state.barrierInState = 'OPENING';
+      state.barrierOutState = 'OPENING';
+    } else if (!data.barrier_open && state.barrierState !== 'CLOSED') {
       state.barrierState = 'CLOSING';
+      state.barrierInState = 'CLOSING';
+      state.barrierOutState = 'CLOSING';
     }
   }
 
   if (typeof data.emergency === 'boolean') {
     if (data.emergency && !state.emergency) {
-      parkingController.triggerEmergency('HARDWARE', 'ESP32 phát hiện khói gas / nút nhấn khẩn cấp');
+      if (data.flood_level >= 2) {
+        parkingController.triggerFlood(2, data.water_level_cm ?? 50);
+      } else if (data.impact_alert) {
+        parkingController.triggerImpact(data.impact_g ?? 3.0, data.tilt_deg ?? 25);
+      } else {
+        parkingController.triggerEmergency('HARDWARE', 'ESP32 phát hiện cháy thật (MQ-2 + DHT22) / nút nhấn khẩn cấp');
+      }
     } else if (!data.emergency && state.emergency && state.emergencySource === 'HARDWARE') {
       parkingController.resetEmergency();
     }
   }
 
-  if (typeof data.sprinkler_active === 'boolean') state.sprinklerActive = data.sprinkler_active;
+  if (typeof data.sprinkler_active === 'boolean') {
+    state.sprinklerActive = data.sprinkler_active;
+    state.relays.firePump = data.sprinkler_active;
+  }
 
   if (data.slots) {
     (['A1', 'A2', 'B1', 'B2'] as SlotId[]).forEach((id) => {
       const hwSlot = data.slots[id];
-      if (hwSlot === 'OCCUPIED') {
+      const isLocked = hwSlot === 'LOCKED' || Boolean(data.locked_slots && data.locked_slots[id]);
+      if (isLocked) {
+        state.slots[id] = 'LOCKED';
+      } else if (hwSlot === 'OCCUPIED') {
         state.slots[id] = 'OCCUPIED';
       } else if (hwSlot === 'FREE') {
         // Chỉ nhả về VACANT nếu slot đó không đang có xe tiếp cận
@@ -187,9 +257,13 @@ export function dispatchNFCTap(cardId?: string) {
   return;
 }
 
-export function dispatchRecoverCard(cardId?: string) {
+export function dispatchRecoverCard(cardId: string) {
+  if (!cardId || cardId === 'ALL') {
+    addLog('SYS', 'Cần chỉ định mã thẻ cụ thể để thu hồi (không cho phép thu hồi hàng loạt ALL).', 'WARNING');
+    return;
+  }
   if (state.mode === 'HARDWARE') {
-    sendHardwareCommand('RECOVER_CARD', { card_id: cardId || 'ALL' });
+    sendHardwareCommand('RECOVER_CARD', { card_id: cardId });
   }
 }
 
@@ -198,10 +272,54 @@ export function dispatchResetEmergency() {
   else sendHardwareCommand('RESET_EMERGENCY');
 }
 export function dispatchTestFire() {
-  if (state.mode === 'SIMULATION') parkingController.triggerEmergency('TEST_FLAME', 'Test lửa');
+  if (state.mode === 'SIMULATION') parkingController.triggerEmergency('TEST_FLAME', 'Test Cháy thật (MQ-2 + DHT22 ≥ 55°C -> R1 Bơm chữa cháy)');
   else sendHardwareCommand('TEST_FIRE');
 }
 export function dispatchTestGas() {
-  if (state.mode === 'SIMULATION') parkingController.triggerEmergency('TEST_GAS', 'Test gas');
+  if (state.mode === 'SIMULATION') parkingController.triggerGasWarning(640, 31.5);
   else sendHardwareCommand('TEST_GAS');
+}
+export function dispatchTestFlood(level: 1 | 2 = 2) {
+  if (state.mode === 'SIMULATION') parkingController.triggerFlood(level, level === 2 ? 55 : 28);
+  else sendHardwareCommand('TEST_FLOOD', { level });
+}
+export function dispatchTestImpact() {
+  if (state.mode === 'SIMULATION') parkingController.triggerImpact(3.2, 26);
+  else sendHardwareCommand('TEST_IMPACT');
+}
+export function dispatchTestDark() {
+  if (state.mode === 'SIMULATION') parkingController.setDarkMode(!state.darkAlert);
+  else sendHardwareCommand('TEST_DARK', { dark: !state.darkAlert });
+}
+export function dispatchToggleSlotLock(slotId: SlotId) {
+  if (state.mode === 'SIMULATION') {
+    parkingController.toggleSlotLock(slotId);
+  } else {
+    const isLocked = state.slots[slotId] === 'LOCKED';
+    sendHardwareCommand(isLocked ? 'UNLOCK_SLOT' : 'LOCK_SLOT', { slot_id: slotId });
+  }
+}
+export function dispatchManualGate(lane: 'IN' | 'OUT', action: 'OPEN' | 'CLOSE') {
+  if (state.mode === 'SIMULATION') {
+    if (action === 'OPEN') parkingController.openBarrier(lane);
+    else parkingController.closeBarrier(lane);
+  } else {
+    sendHardwareCommand('MANUAL_GATE', { lane, action });
+  }
+}
+export function dispatchToggleRelay(relay: 'FAN' | 'DRAIN' | 'LIGHT') {
+  if (state.mode === 'SIMULATION') {
+    if (relay === 'FAN') state.relays.fan = !state.relays.fan;
+    if (relay === 'DRAIN') state.relays.drainPump = !state.relays.drainPump;
+    if (relay === 'LIGHT') state.relays.emgLight = !state.relays.emgLight;
+    addLog('SYS', `[CONTROL OUTPUT] Chuyển trạng thái Relay ${relay} thủ công.`, 'INFO');
+    notifyStateChange();
+  } else {
+    const map = {
+      FAN: { cmd: 'SET_FAN', on: !state.relays.fan },
+      DRAIN: { cmd: 'SET_DRAIN_PUMP', on: !state.relays.drainPump },
+      LIGHT: { cmd: 'SET_EMG_LIGHT', on: !state.relays.emgLight }
+    }[relay];
+    sendHardwareCommand(map.cmd, { state: map.on });
+  }
 }
