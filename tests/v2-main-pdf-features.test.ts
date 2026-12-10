@@ -1,0 +1,434 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { state, notifyStateChange } from '../web/src/state';
+import { ParkingController } from '../web/src/parkingController';
+
+// =========================================================================
+// TEST SUITE V2: KIỂM THỬ TOÀN BỘ TÍNH NĂNG NÂNG CẤP THEO REPORT MAIN.PDF
+// Bao gồm: K08, K10, K11 (W12), K12, K13, K14 (F12), K20, K21, K22, K23,
+//          K24 (W05), W10 (Telegram 60s cooldown), W14 (Dynamic Config),
+//          Web 3D Dual Barriers + 4 Emergency Scenarios + Wokwi Circuit Check
+// =========================================================================
+
+console.log('--- BẮT ĐẦU TEST SUITE V2 (MAIN.PDF FULL COMPLIANCE) ---');
+
+const flowsPath = path.resolve('nodered/flows.json');
+const flows = JSON.parse(fs.readFileSync(flowsPath, 'utf8'));
+const coreNode = flows.find((n: any) => n.id === 'parking_core');
+assert.ok(coreNode && coreNode.func, 'parking_core phải tồn tại trong nodered/flows.json');
+
+function createCoreRunner() {
+  const store: Record<string, any> = {};
+  const flowStore: Record<string, any> = {};
+  const context = {
+    get: (k: string) => store[k],
+    set: (k: string, v: any) => { store[k] = v; }
+  };
+  const flow = {
+    get: (k: string) => flowStore[k],
+    set: (k: string, v: any) => { flowStore[k] = v; }
+  };
+  const fn = new Function('context', 'msg', 'flow', coreNode.func);
+  return {
+    dispatch: (msg: any) => fn(context, msg, flow),
+    ctx: () => store['parking']
+  };
+}
+
+function sendOnlineStatus(runner: ReturnType<typeof createCoreRunner>, overrides: Record<string, any> = {}) {
+  return runner.dispatch({
+    topic: 'hcmus/iot/smartparking/status',
+    payload: {
+      device_id: 'HCMUS_ESP32_SmartParking_Node',
+      free_slots: 4,
+      total_slots: 4,
+      barrier_open: false,
+      barrier_in_open: false,
+      barrier_out_open: false,
+      emergency: false,
+      fire_alert: false,
+      gas_alert: false,
+      flood_level: 0,
+      impact_alert: false,
+      dark_alert: false,
+      sprinkler_active: false,
+      mq2_value: 120,
+      temp_c: 28,
+      humidity: 55,
+      water_level_cm: 0,
+      lux: 120,
+      impact_g: 1.0,
+      tilt_deg: 0,
+      relays: { fire_pump: false, fan: false, drain_pump: false, emg_light: false },
+      slots: { A1: 'FREE', A2: 'FREE', B1: 'FREE', B2: 'FREE' },
+      ...overrides
+    }
+  });
+}
+
+// =========================================================================
+// 1. K24 (W05): KHÓA / MỞ KHÓA BẢO TRÌ Ô ĐỖ
+// =========================================================================
+{
+  const r = createCoreRunner();
+  sendOnlineStatus(r);
+
+  const [cmdLock, evtLock, , , , supaLock] = r.dispatch({
+    topic: 'operator_lock_slot',
+    payload: { command: 'LOCK_SLOT', slot_id: 'A1', locked: true, request_id: 'ctrl-lock-a1' }
+  });
+  assert.equal(cmdLock.payload.command, 'LOCK_SLOT');
+  assert.equal(evtLock.payload.event, 'SLOT_LOCK_UPDATED');
+  assert.equal(evtLock.payload.locked, true);
+  assert.equal(supaLock.table, 'slot_monitoring');
+  assert.equal(r.ctx().locked_slots.A1, true);
+
+  // Yêu cầu xe vào -> phải bỏ qua A1 đang khóa và cấp ô A2!
+  const [cmdEntry] = r.dispatch({
+    topic: 'hcmus/iot/smartparking/requests',
+    payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', request_id: 'req-lock-entry' }
+  });
+  assert.equal(cmdEntry.payload.command, 'APPROVE_ENTRY');
+  assert.equal(cmdEntry.payload.slot_id, 'A2', 'Ô A1 đang khóa bảo trì phải bị bỏ qua, cấp A2');
+
+  // Mở khóa A1
+  const [cmdUnlock, evtUnlock] = r.dispatch({
+    topic: 'operator_lock_slot',
+    payload: { command: 'UNLOCK_SLOT', slot_id: 'A1', request_id: 'ctrl-unlock-a1' }
+  });
+  assert.equal(cmdUnlock.payload.command, 'UNLOCK_SLOT');
+  assert.equal(evtUnlock.payload.locked, false);
+  assert.equal(r.ctx().locked_slots.A1, false);
+  console.log('  [OK] K24 (W05): Khóa/Mở khóa bảo trì ô đỗ loại trừ khỏi hàng đợi cấp chỗ');
+}
+
+// =========================================================================
+// 2. K10 (W17/W18): ĐỐI CHIẾU BIỂN SỐ AI (LỆCH 1 KÝ TỰ CHẶN, FORCE OVERRIDE ĐƯỢC)
+// =========================================================================
+{
+  const r = createCoreRunner();
+  sendOnlineStatus(r);
+
+  // Tạo phiên xe vào có biển số 51F-888.01
+  r.ctx().sessions['CARD_VIP_01'] = { slot_id: 'A1', entry: Date.now() - 30 * 60000, entry_plate: '51F-888.01' };
+  r.ctx().card_pool['CARD_VIP_01'] = 'IN_USE';
+
+  // Xe ra quẹt thẻ kèm biển số lệch 1 ký tự (51F-888.02)
+  const [cmdSwipe, evtSwipe] = r.dispatch({
+    topic: 'hcmus/iot/smartparking/requests',
+    payload: {
+      event: 'CARD_SWIPE_EXIT',
+      command: 'SCAN_NFC',
+      direction: 'EXIT',
+      card_id: 'CARD_VIP_01',
+      turn_id: 'turn-k10-01',
+      exit_plate: '51F-888.02',
+      request_id: 'req-exit-k10'
+    }
+  });
+  assert.equal(cmdSwipe.payload.command, 'REJECT_EXIT', 'Phải gửi REJECT_EXIT khi lệch biển số');
+  assert.equal(evtSwipe.payload.event, 'PAYMENT_PENDING');
+  assert.equal(evtSwipe.payload.plate_mismatch, true);
+  assert.equal(evtSwipe.payload.plate_edit_distance, 1);
+
+  // Xác nhận thanh toán thường (không có force_override) -> BỊ CHẶN!
+  const [cmdNorm, evtNorm] = r.dispatch({
+    topic: 'operator_confirm',
+    payload: { command: 'CONFIRM_PAYMENT', turn_id: 'turn-k10-01', request_id: 'conf-norm-k10' }
+  });
+  assert.equal(cmdNorm, null, 'Không được mở barie khi biển số lệch mà không có force_override');
+  assert.equal(evtNorm.payload.event, 'REQUEST_REJECTED');
+
+  // Xác nhận cưỡng bức của bảo vệ (force_override: true) -> CHO QUA!
+  const [cmdForce, evtForce] = r.dispatch({
+    topic: 'operator_confirm',
+    payload: { command: 'CONFIRM_PAYMENT', turn_id: 'turn-k10-01', force_override: true, request_id: 'conf-force-k10' }
+  });
+  assert.equal(cmdForce.payload.command, 'APPROVE_EXIT');
+  assert.equal(evtForce.payload.event, 'EXIT_PAYMENT_CONFIRMED');
+  console.log('  [OK] K10 (W17/W18): Chặn xuất bãi khi lệch biển số (1 ký tự), cho phép duyệt cưỡng bức');
+}
+
+// =========================================================================
+// 3. K11 (W12): XỬ LÝ MẤT THẺ RFID (TRA BIỂN SỐ, THU PHÍ + PHỤ THU, LƯU LỊCH SỬ)
+// =========================================================================
+{
+  const r = createCoreRunner();
+  sendOnlineStatus(r);
+  r.ctx().sessions['CARD_CAR_02'] = { slot_id: 'B1', entry: Date.now() - 90 * 60000, entry_plate: '51G-234.56' };
+  r.ctx().card_pool['CARD_CAR_02'] = 'IN_USE';
+
+  const [cmdLost, evtLost, , , , supaLost] = r.dispatch({
+    topic: 'operator_lost_card',
+    payload: {
+      command: 'HANDLE_LOST_CARD',
+      plate: '51G-234.56',
+      penalty_fee: 50000,
+      reason: 'Khách làm rơi thẻ, đã kiểm tra CCCD & cà vẹt'
+    }
+  });
+  assert.equal(cmdLost.payload.command, 'APPROVE_EXIT');
+  assert.equal(evtLost.payload.event, 'LOST_CARD_PROCESSED');
+  assert.equal(evtLost.payload.card_id, 'CARD_CAR_02');
+  // 90 phút = 10 phút miễn phí + 80 phút (2 block = 50.000) + 50.000 phụ thu = 100.000 đ
+  assert.equal(evtLost.payload.fee, 100000);
+  assert.equal(r.ctx().sessions['CARD_CAR_02'], undefined, 'Phiên phải được đóng');
+  assert.equal(r.ctx().card_pool['CARD_CAR_02'], 'NEEDS_RECOVERY', 'Thẻ mất phải khóa ở trạng thái NEEDS_RECOVERY');
+  assert.equal(r.ctx().history[0].payment_status, 'LOST_CARD_RELEASED');
+  assert.equal(supaLost.table, 'parking_sessions');
+  console.log('  [OK] K11 (W12): Xử lý mất thẻ theo biển số, tính phụ thu & đánh dấu NEEDS_RECOVERY');
+}
+
+// =========================================================================
+// 4. K12, K13, K20, K21, K22, K23 & W10: 4 KỊCH BẢN KHẨN CẤP + COOLDOWN TELEGRAM 60s
+// =========================================================================
+{
+  const r = createCoreRunner();
+  sendOnlineStatus(r);
+
+  // K12: Khí thải / Gas (MQ-2 cao, nhiệt độ thường) -> KHÔNG báo cháy, gửi Telegram 1 lần
+  const [, , , , tgGas1] = r.dispatch({
+    topic: 'hcmus/iot/smartparking/events',
+    payload: { event: 'GAS_WARNING', cause: 'MQ-2 = 620 ADC, T = 30°C' }
+  });
+  assert.equal(r.ctx().gasAlert, true);
+  assert.equal(r.ctx().fireAlert, false);
+  assert.equal(r.ctx().emergency, false);
+  assert.ok(tgGas1 && tgGas1.alert_key === 'GAS', 'Phải gửi cảnh báo Telegram lần đầu cho GAS');
+
+  // W10: Lặp lại GAS_WARNING trong < 60 giây -> Cooldown chặn spam Telegram!
+  const [, , , , tgGas2] = r.dispatch({
+    topic: 'hcmus/iot/smartparking/events',
+    payload: { event: 'GAS_WARNING', cause: 'Lặp sau 5 giây' }
+  });
+  assert.equal(tgGas2, null, 'W10: Phải chống spam Telegram trong vòng 60s cho cùng loại sự cố');
+
+  // K20: Ngập lụt Cấp 1 (>= 20cm) -> cảnh báo vàng + Telegram FLOOD_L1, xe vào vẫn được
+  const [, , , , tgFlood1] = r.dispatch({
+    topic: 'hcmus/iot/smartparking/events',
+    payload: { event: 'FLOOD_WARNING', water_level_cm: 25 }
+  });
+  assert.equal(r.ctx().floodLevel, 1);
+  assert.ok(tgFlood1 && tgFlood1.alert_key === 'FLOOD_L1', 'Loại sự cố khác phải gửi Telegram ngay không bị chặn');
+
+  // K21: Ngập lụt Cấp 2 (>= 45cm) -> khóa barie vào (chặn ENTRY), cho phép EXIT thoát hiểm!
+  r.ctx().sessions['CARD_CAR_03'] = { slot_id: 'A2', entry: Date.now() - 5 * 60000 };
+  r.ctx().card_pool['CARD_CAR_03'] = 'IN_USE';
+  const [, , , , tgFlood2] = r.dispatch({
+    topic: 'hcmus/iot/smartparking/events',
+    payload: { event: 'EMERGENCY_FLOOD', water_level_cm: 52 }
+  });
+  assert.equal(r.ctx().floodLevel, 2);
+  assert.equal(r.ctx().emergency, true);
+  assert.ok(tgFlood2 && tgFlood2.alert_key === 'FLOOD_L2');
+
+  const [cmdBlockedEntry, evtBlockedEntry] = r.dispatch({
+    topic: 'hcmus/iot/smartparking/requests',
+    payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', request_id: 'req-flood-in' }
+  });
+  assert.equal(cmdBlockedEntry.payload.command, 'REJECT_ENTRY');
+  assert.equal(cmdBlockedEntry.payload.reason, 'NGAP HAM CAP 2');
+  assert.equal(evtBlockedEntry.payload.event, 'REQUEST_REJECTED');
+
+  // Xe trong hầm vẫn được phép quẹt thẻ thoát hiểm ở làn ra!
+  const [, evtEvacExit] = r.dispatch({
+    topic: 'hcmus/iot/smartparking/requests',
+    payload: { event: 'CARD_SWIPE_EXIT', command: 'SCAN_NFC', direction: 'EXIT', card_id: 'CARD_CAR_03', turn_id: 'turn-evac-01', request_id: 'req-flood-out' }
+  });
+  assert.equal(evtEvacExit.payload.event, 'PAYMENT_PENDING', 'Ngập cấp 2 vẫn cho phép xe trong hầm xử lý thoát ra');
+
+  // K22: Va chạm trụ Barie (MPU6050) -> Telegram + Output 6 kích Camera AI chụp biển số!
+  const [, , , , tgImpact, , aiTrig] = r.dispatch({
+    topic: 'hcmus/iot/smartparking/events',
+    payload: { event: 'IMPACT_ALERT', impact_g: 3.4, tilt_deg: 27 }
+  });
+  assert.equal(r.ctx().impactAlert, true);
+  assert.ok(tgImpact && tgImpact.alert_key === 'IMPACT');
+  assert.ok(aiTrig && aiTrig.payload.trigger === 'IMPACT_ALERT', 'K22: Va chạm phải kích Output 6 gọi Camera AI');
+
+  // K23: Mất điện hầm tối (LDR < 20 lux)
+  r.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'DARK_ALERT', lux: 6 } });
+  assert.equal(r.ctx().darkAlert, true);
+
+  // K13: Khôi phục an toàn
+  r.dispatch({ topic: 'hcmus/iot/smartparking/events', payload: { event: 'EMERGENCY_RESOLVED' } });
+  assert.equal(r.ctx().emergency, false);
+  assert.equal(r.ctx().floodLevel, 0);
+  assert.equal(r.ctx().impactAlert, false);
+  console.log('  [OK] K12/K13/K20/K21/K22/K23 & W10: 4 kịch bản khẩn cấp + AI trigger + Telegram 60s cooldown');
+}
+
+// =========================================================================
+// 5. K14 (F12) & W14: REMOTE CONTROL OUTPUT + COMMAND_ACK + CẤU HÌNH ĐỘNG
+// =========================================================================
+{
+  const r = createCoreRunner();
+  sendOnlineStatus(r);
+
+  // W09 / F12: Bật quạt hút từ xa & nhận COMMAND_ACK từ ESP32
+  const [cmdFan] = r.dispatch({
+    topic: 'operator_control',
+    payload: { command: 'SET_FAN', state: true, request_id: 'ctrl-fan-01' }
+  });
+  assert.equal(cmdFan.payload.command, 'SET_FAN');
+  assert.equal(r.ctx().last_control_ack.accepted, null);
+
+  r.dispatch({
+    topic: 'hcmus/iot/smartparking/events',
+    payload: { event: 'COMMAND_ACK', command: 'SET_FAN', request_id: 'ctrl-fan-01', accepted: true, reason: 'Relay 2 Quạt hút ON' }
+  });
+  assert.equal(r.ctx().last_control_ack.accepted, true);
+  assert.equal(r.ctx().control_ack_log.length, 1);
+
+  // ESP32 từ chối lệnh do Interlock Mức 1
+  r.dispatch({
+    topic: 'hcmus/iot/smartparking/events',
+    payload: { event: 'COMMAND_ACK', command: 'MANUAL_GATE', request_id: 'ctrl-gate-02', accepted: false, reason: 'Blocked by Flood L2 Interlock' }
+  });
+  assert.equal(r.ctx().last_control_ack.accepted, false);
+  assert.equal(r.ctx().control_ack_log.length, 2);
+
+  // W14: Cập nhật biểu phí động (30.000 đ/h, 5 phút miễn phí) & đồng bộ ngưỡng xuống ESP32
+  const [cmdCfg, evtCfg] = r.dispatch({
+    topic: 'operator_config',
+    payload: {
+      command: 'UPDATE_CONFIG',
+      fee_per_hour: 30000,
+      free_minutes: 5,
+      mq2_threshold: 450,
+      temp_fire_c: 58,
+      flood_l1_cm: 18,
+      flood_l2_cm: 42,
+      lux_threshold: 25
+    }
+  });
+  assert.equal(cmdCfg.payload.command, 'UPDATE_CONFIG');
+  assert.equal(cmdCfg.payload.mq2_threshold, 450);
+  assert.equal(evtCfg.payload.event, 'CONFIG_UPDATED');
+
+  // Kiểm tra tính phí áp dụng ngay đơn giá mới: 70 phút (5p miễn phí + 65p = 2 block * 30.000 = 60.000 đ)
+  r.ctx().sessions['CARD_CAR_04'] = { slot_id: 'B2', entry: Date.now() - 70 * 60000 };
+  r.ctx().card_pool['CARD_CAR_04'] = 'IN_USE';
+  const [, evtNewFee] = r.dispatch({
+    topic: 'hcmus/iot/smartparking/requests',
+    payload: { event: 'CARD_SWIPE_EXIT', command: 'SCAN_NFC', direction: 'EXIT', card_id: 'CARD_CAR_04', turn_id: 'turn-w14-01' }
+  });
+  assert.equal(evtNewFee.payload.fee, 60000, 'W14: Biểu phí động mới phải có hiệu lực ngay lập tức');
+  console.log('  [OK] K14 (F12) & W14: Control Output ACK Interlock & Cấu hình biểu phí/ngưỡng động');
+}
+
+// =========================================================================
+// 6. WEB 3D PARKINGCONTROLLER: 2 BARIE ĐỘC LẬP, SENSOR FUSION, FLOOD L2, IMPACT FREEZE, LOCKED SLOT, PLATE
+// =========================================================================
+{
+  state.mode = 'SIMULATION';
+  state.emergency = false;
+  state.fireAlert = false;
+  state.gasAlert = false;
+  state.floodLevel = 0;
+  state.waterLevelCm = 0;
+  state.impactAlert = false;
+  state.darkAlert = false;
+  state.slots = { A1: 'VACANT', A2: 'VACANT', B1: 'VACANT', B2: 'VACANT' };
+  state.barrierInState = 'CLOSED';
+  state.barrierOutState = 'CLOSED';
+  state.barrierInAngle = 0;
+  state.barrierOutAngle = 0;
+  state.relays = { firePump: false, fan: false, drainPump: false, emgLight: false };
+  notifyStateChange();
+
+  const ctrl = new ParkingController();
+
+  // Khóa bảo trì A1 giảm freeSlots còn 3
+  assert.equal(ctrl.toggleSlotLock('A1'), true);
+  assert.equal(state.slots.A1, 'LOCKED');
+  assert.equal(state.freeSlots, 3);
+  assert.equal(ctrl.toggleSlotLock('A1'), true);
+  assert.equal(state.freeSlots, 4);
+
+  // K12: Sensor Fusion Gas -> Quạt R2 ON, KHÔNG bật bơm cháy R1 / sprinkler
+  ctrl.triggerGasWarning(650, 31.0);
+  assert.equal(state.gasAlert, true);
+  assert.equal(state.relays.fan, true);
+  assert.equal(state.relays.firePump, false);
+  assert.equal(state.sprinklerActive, false);
+  assert.equal(state.emergency, false);
+
+  // K21: Ngập Cấp 2 -> Khóa Barie Vào (0°), Mở Barie Ra (90°), Bơm R3 ON, cấm requestCarApproach
+  state.barrierInAngle = 45;
+  ctrl.triggerFlood(2, 55);
+  for (let i = 0; i < 40; i++) ctrl.update(0.05);
+  assert.equal(state.barrierInAngle, 0, 'Ngập cấp 2 phải đóng chặt Barie làn vào về 0°');
+  assert.equal(state.barrierOutAngle, 90, 'Ngập cấp 2 phải mở toang Barie làn ra lên 90°');
+  assert.equal(state.relays.drainPump, true);
+  assert.equal(ctrl.requestCarApproach('CARD_VIP_01'), false, 'Ngập cấp 2 phải cấm xe mới vào hầm');
+
+  // K22: Va chạm MPU6050 -> Đóng băng góc cả 2 Barie (không dịch chuyển dù update() chạy)
+  ctrl.resetEmergency();
+  state.barrierInState = 'OPENING';
+  state.barrierInAngle = 35;
+  state.barrierOutAngle = 20;
+  ctrl.triggerImpact(3.3, 28);
+  for (let i = 0; i < 20; i++) ctrl.update(0.05);
+  assert.equal(state.barrierInAngle, 35, 'MPU6050 va chạm phải đóng băng Barie làn vào');
+  assert.equal(state.barrierOutAngle, 20, 'MPU6050 va chạm phải đóng băng Barie làn ra');
+  assert.equal(state.relays.emgLight, true);
+
+  // K23: Mất điện hầm tối LDR -> Đèn khẩn cấp R4 ON
+  ctrl.resetEmergency();
+  ctrl.setDarkMode(true, 8);
+  assert.equal(state.darkAlert, true);
+  assert.equal(state.relays.emgLight, true);
+
+  // K08: Nhận sự kiện PLATE_ASSIGNED ở HARDWARE mode gắn biển số lên xe 3D
+  ctrl.resetEmergency();
+  state.mode = 'HARDWARE';
+  state.brokerConnected = true;
+  state.lastHardwareTelemetryTime = Date.now();
+  notifyStateChange();
+  ctrl.handleHardwareEvent('NFC_ENTRY_APPROVED', {
+    card_id: 'CARD_VIP_01',
+    slot_id: 'A1',
+    gate_command_id: 'cmd-k08-1',
+    entry_plate: '51F-888.01'
+  });
+  const spawned = Array.from(ctrl.getActiveMovements().values()).find(m => m.entity.cardId === 'CARD_VIP_01');
+  assert.ok(spawned, 'Phải tạo xe 3D khi nhận NFC_ENTRY_APPROVED');
+  assert.equal(spawned.entity.plate, '51F-888.01');
+  ctrl.handleHardwareEvent('PLATE_ASSIGNED', { card_id: 'CARD_VIP_01', plate_formatted: '51F-999.99' });
+  assert.equal(spawned.entity.plate, '51F-999.99');
+  console.log('  [OK] Web 3D ParkingController: 2 Barie độc lập, Sensor Fusion, Flood L2, MPU Freeze, LDR, Slot Lock, Roof Plate');
+}
+
+// =========================================================================
+// 7. KIỂM TRA TÍNH TOÀN VẸN MẠCH WOKWI V2 (FIRMWARE/DIAGRAM.JSON)
+// =========================================================================
+{
+  const diagramPath = path.resolve('firmware/diagram.json');
+  const diagram = JSON.parse(fs.readFileSync(diagramPath, 'utf8'));
+  const partIds = new Set(diagram.parts.map((p: any) => p.id));
+  partIds.add('$serialMonitor'); // Built-in Wokwi virtual serial monitor
+  const countType = (t: string) => diagram.parts.filter((p: any) => p.type === t).length;
+
+  assert.equal(countType('wokwi-hc-sr04'), 9, 'Phải có đúng 9 HC-SR04 (4 ô + 4 cổng + 1 hố ga)');
+  assert.equal(countType('wokwi-servo'), 2, 'Phải có 2 Servo barie độc lập');
+  assert.equal(countType('wokwi-relay-module'), 4, 'Phải có 4 Relay Control Output');
+  assert.equal(countType('wokwi-neopixel'), 4, 'Phải có 4 NeoPixel RGB cho 4 ô đỗ');
+  assert.equal(countType('wokwi-gas-sensor'), 1, 'Phải có cảm biến khói/gas MQ-2');
+  assert.equal(countType('wokwi-dht22'), 1, 'Phải có cảm biến nhiệt độ/độ ẩm DHT22');
+  assert.equal(countType('wokwi-mpu6050'), 1, 'Phải có gia tốc kế MPU6050');
+  assert.equal(countType('wokwi-photoresistor-sensor'), 1, 'Phải có quang trở LDR');
+  assert.equal(countType('wokwi-74hc595'), 1, 'Phải có IC mở rộng ngõ ra 74HC595');
+  assert.equal(countType('wokwi-74hc165'), 1, 'Phải có IC mở rộng ngõ vào 74HC165');
+
+  for (const conn of diagram.connections) {
+    const a = String(conn[0]).split(':')[0];
+    const b = String(conn[1]).split(':')[0];
+    assert.ok(partIds.has(a), `Dây nối trỏ tới linh kiện không tồn tại: ${a}`);
+    assert.ok(partIds.has(b), `Dây nối trỏ tới linh kiện không tồn tại: ${b}`);
+  }
+  console.log(`  [OK] Wokwi Circuit V2: ${diagram.parts.length} linh kiện, ${diagram.connections.length} kết nối hợp lệ 100%`);
+}
+
+console.log('PASS: Toàn bộ tính năng V2 theo báo cáo main.pdf đạt chuẩn 100%!');

@@ -25,6 +25,7 @@ fs.mkdirSync(tmpDir, { recursive: true });
 
 const testFiles = [
   { name: 'Node-RED Core (Từ flows.json)', file: 'tests/nodered-parking-core.test.ts' },
+  { name: 'V2 Main.pdf Features (K10-K24, W05/W10/W12/W14, F12, Web3D Dual-Barrier, Wokwi V2)', file: 'tests/v2-main-pdf-features.test.ts' },
   { name: 'Hardware Mock (Phân tách vào/ra, Hold Lockout, S1/S2, A->B->A, Turn ID)', file: 'tests/entry-exit-separation.test.ts' },
   { name: 'Hardware Sync & Heartbeat Expiry (15s Offline / 4.5s Slow, Heartbeat Isolation)', file: 'tests/hardware-sync.test.ts' },
   { name: 'Kinematics & Trajectory Engine (Ackermann, Reverse, Footprints)', file: 'web/src/kinematics.test.ts' }
