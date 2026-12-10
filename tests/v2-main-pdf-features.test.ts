@@ -422,6 +422,7 @@ function sendOnlineStatus(runner: ReturnType<typeof createCoreRunner>, overrides
   assert.equal(countType('wokwi-74hc595'), 1, 'Phải có IC mở rộng ngõ ra 74HC595');
   assert.equal(countType('board-mfrc522'), 2, 'Phải có 2 đầu đọc RFID thật MFRC522 riêng cho làn Vào/Ra');
   assert.equal(countType('wokwi-gate-or-2'), 6, 'Phải có 6 cổng OR gom 9 chân ECHO siêu âm về 3 kênh ngắt');
+  assert.equal(countType('wokwi-text'), 0, 'Sơ đồ Wokwi không còn chữ wokwi-text gây rối');
 
   const connStrs = diagram.connections.map((c: any) => `${c[0]}<->${c[1]}`);
   const hasEdge = (a: string, b: string) =>
