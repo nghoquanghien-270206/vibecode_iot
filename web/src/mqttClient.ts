@@ -200,7 +200,8 @@ function handleHardwareStatus(data: any) {
     parkingController.setDarkMode(state.darkAlert, state.lux);
   }
 
-  // Ở CHẾ ĐỘ PHẦN CỨNG: Đồng bộ trạng thái chỗ trống & 2 Barie độc lập từ vi điều khiển
+  // Ở CHẾ ĐỘ PHẦN CỨNG: Đồng bộ trạng thái chỗ trống, xe trong hầm & 2 Barie độc lập từ vi điều khiển
+  if (typeof data.vehicles_inside === 'number') state.vehiclesInside = Math.max(0, data.vehicles_inside);
   if (typeof data.free_slots === 'number') state.freeSlots = data.free_slots;
   if (typeof data.total_slots === 'number') state.totalSlots = data.total_slots;
 
@@ -236,6 +237,8 @@ function handleHardwareStatus(data: any) {
     state.sprinklerActive = data.sprinkler_active;
     state.relays.firePump = data.sprinkler_active;
   }
+  if (typeof data.lcd_line1 === 'string') state.lcdLine1 = data.lcd_line1;
+  if (typeof data.lcd_line2 === 'string') state.lcdLine2 = data.lcd_line2;
 
   if (data.slots) {
     (['A1', 'A2', 'B1', 'B2'] as SlotId[]).forEach((id) => {
@@ -279,7 +282,7 @@ export function dispatchNFCTap(cardId?: string) {
   }
 
   if (!parkingController.tapNfcCardAtGate(cardId)) return;
-  sendHardwareCommand('DISPENSE_CARD', { event: 'DISPENSE_REQUEST', direction: 'ENTRY' });
+  sendHardwareCommand('DISPENSE_CARD', { event: 'DISPENSE_REQUEST', direction: 'ENTRY', require_plate: true });
   return;
 }
 

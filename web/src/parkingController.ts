@@ -199,6 +199,19 @@ export class ParkingController {
   // ==========================================
   // BƯỚC 3: YÊU CẦU XE RA BÃI (CHECK-OUT)
   // ==========================================
+  private pickFreeSlotForDriver(): SlotId | null {
+    const busyTargets = new Set(
+      Array.from(this.activeMovements.values())
+        .map((m) => m.entity.targetSlot)
+        .filter((s): s is SlotId => Boolean(s))
+    );
+    return (
+      (['A1', 'A2', 'B1', 'B2'] as SlotId[]).find(
+        (s) => state.slots[s] === 'VACANT' && !busyTargets.has(s)
+      ) || null
+    );
+  }
+
   public requestCarExit(slotId: SlotId): boolean {
     if (state.impactAlert) {
       addLog('ALARM', 'Trụ barie vừa chịu va chạm MPU6050! Đã khóa quy trình tự động chờ kiểm tra.', 'DANGER');
@@ -560,6 +573,42 @@ export class ParkingController {
   public handleHardwareEvent(eventName: string, payload: any) {
     if (state.mode !== 'HARDWARE') return;
 
+    if (eventName === 'ENTRY_PLATE_REQUIRED') {
+      const cardId = payload.card_id || 'NFC_TAG';
+      let movement = Array.from(this.activeMovements.values()).find(
+        (m) => m.entity.phase === 'WAITING_FOR_NFC' || m.entity.phase === 'APPROACHING_GATE'
+      );
+      if (!movement) {
+        this.requestCarApproach(cardId);
+        movement = Array.from(this.activeMovements.values()).find(
+          (m) => m.entity.phase === 'APPROACHING_GATE'
+        );
+      }
+      if (movement) {
+        movement.entity.cardId = cardId;
+      }
+      state.dispenserState.status = 'CARD_READY';
+      state.dispenserState.message = 'CHỜ ẢNH BIỂN SỐ';
+      state.currentStepDescription = `Đã quét thẻ [${cardId}]. Vui lòng Upload ảnh biển số hoặc nhập tay trên Node-RED để mở Barie Vào!`;
+      addLog('NFC', `[RF-IN] Đã quét thẻ [${cardId}] — đang chờ Upload/nhập biển số trên Node-RED trước khi mở Barie Vào.`, 'INFO');
+      notifyStateChange();
+      return;
+    } else if (eventName === 'ENTRY_CANCELLED') {
+      const waiting = Array.from(this.activeMovements.values()).find(
+        (m) => m.entity.phase === 'WAITING_FOR_NFC' || m.entity.phase === 'APPROACHING_GATE'
+      );
+      if (waiting) {
+        waiting.entity.phase = 'REJECTED';
+        waiting.interactionStage = 'WINDOW_DOWN';
+      }
+      state.dispenserState.status = 'IDLE';
+      state.dispenserState.message = 'ĐÃ HỦY LƯỢT';
+      state.currentStepDescription = 'Đã hủy lượt quét thẻ chờ biển số.';
+      addLog('NFC', payload.reason || 'Đã hủy lượt quét thẻ chờ biển số.', 'WARNING');
+      notifyStateChange();
+      return;
+    }
+
     if (eventName === 'NFC_ENTRY_APPROVED') {
       const cardId = payload.card_id || 'NFC_TAG';
       const cmdId = String(payload.commandId || payload.request_id || cardId);
@@ -581,8 +630,15 @@ export class ParkingController {
       }
 
       if (movement) {
-        const slot = payload.slot_id as SlotId;
-        if (!['A1', 'A2', 'B1', 'B2'].includes(slot)) return;
+        const requestedSlot = payload.slot_id as SlotId;
+        const slot = (['A1', 'A2', 'B1', 'B2'].includes(requestedSlot)
+          ? requestedSlot
+          : this.pickFreeSlotForDriver()) as SlotId | null;
+        if (!slot) {
+          addLog('NFC', `[RF-IN ĐƯỢC DUYỆT] Thẻ [${cardId}] mở cổng nhưng hiện chưa thấy ô đèn xanh trống trên mô hình 3D.`, 'WARNING');
+          notifyStateChange();
+          return;
+        }
         movement.entity.cardId = cardId;
         if (payload.plate_formatted || payload.entry_plate || payload.plate) {
           movement.entity.plate = String(payload.plate_formatted || payload.entry_plate || payload.plate);
@@ -598,8 +654,8 @@ export class ParkingController {
           // Xe vừa được tạo tự động khi bấm nút RF-IN trên Wokwi: chạy thẳng tới cổng rồi mới quét thẻ & qua barie
           movement.preApprovedEntry = true;
         }
-        addLog('NFC', `[RF-IN ĐƯỢC DUYỆT] Nhân viên quét & đưa thẻ [${cardId}] -> Mở cổng vào ô [${slot}] (cmd: ${movement.gateCommandId})`, 'SUCCESS');
-        state.currentStepDescription = `Nhân viên Cabin đã quét & đưa thẻ [${cardId}] cho tài xế -> Mở Barie làn vào, xe tiến vào ô ${slot}...`;
+        addLog('NFC', `[RF-IN ĐƯỢC DUYỆT] Nhân viên quét & đưa thẻ [${cardId}] -> Mở cổng; tài xế tự chọn ô đèn xanh [${slot}] (cmd: ${movement.gateCommandId})`, 'SUCCESS');
+        state.currentStepDescription = `Nhân viên Cabin đã quét & đưa thẻ [${cardId}] cho tài xế -> Mở Barie làn vào, xe tự lái vào ô đèn xanh ${slot}...`;
         if (typeof document !== 'undefined') {
           const cardPreviewNum = document.getElementById('preview-card-num');
           if (cardPreviewNum) cardPreviewNum.textContent = cardId;

@@ -34,7 +34,7 @@ export interface VehicleEntity {
 export interface ParkingSession {
   id: string;
   cardId: string;
-  slotId: SlotId;
+  slotId?: SlotId | null;
   entryPlate?: string;
   exitPlate?: string;
   entryTime: number;
@@ -64,6 +64,8 @@ export interface SystemState {
   // Thống kê bãi xe
   freeSlots: number;
   totalSlots: number;
+  vehiclesInside: number;
+  inTransitCount: number;
   slots: Record<SlotId, SlotStatus>;
 
   // Trạng thái cơ cấu Barie (Tổng hợp & 2 làn độc lập)
@@ -126,6 +128,8 @@ export interface SystemState {
     reason: string;
     timestamp: number;
   } | null;
+  lcdLine1: string;
+  lcdLine2: string;
 
   // Âm thanh Web Audio
   audioMuted: boolean;
@@ -148,6 +152,8 @@ export const state: SystemState = {
 
   freeSlots: 4,
   totalSlots: 4,
+  vehiclesInside: 0,
+  inTransitCount: 0,
   slots: {
     A1: 'VACANT',
     A2: 'VACANT',
@@ -210,6 +216,8 @@ export const state: SystemState = {
     outObstacle: false
   },
   lastControlAck: null,
+  lcdLine1: 'TRONG: 4/4 O',
+  lcdLine2: 'SAN SANG...',
 
   audioMuted: false,
   currentStepDescription: 'Bấm "Cho xe vào trước cổng vào" để đưa xe tới Cabin, sau đó quét thẻ MFRC522 (RF-IN) trên Wokwi.',
@@ -228,11 +236,19 @@ export function subscribeState(listener: StateListener) {
 }
 
 export function notifyStateChange() {
-  // Cập nhật số chỗ trống tự động dựa trên slot status (kể cả ô LOCKED bảo trì)
-  const occupiedCount = Object.values(state.slots).filter(
-    (s) => s === 'OCCUPIED' || s === 'APPROACHING' || s === 'RESERVED' || s === 'LOCKED'
-  ).length;
-  state.freeSlots = Math.max(0, 4 - occupiedCount);
+  // Sức chứa kép (Dual-Source Capacity): kết hợp cảm biến ô và số xe qua cổng
+  const slotVals = Object.values(state.slots);
+  const lockedCount = slotVals.filter((s) => s === 'LOCKED').length;
+  const usable = Math.max(0, state.totalSlots - lockedCount);
+  const sensorOccupied = slotVals.filter((s) => s === 'OCCUPIED').length;
+  const approachingLocal = slotVals.filter((s) => s === 'APPROACHING' || s === 'RESERVED').length;
+  const localActiveCount = state.activeSessions.filter((s) => s.status === 'ACTIVE').length;
+  const vehiclesCount = state.mode === 'HARDWARE'
+    ? Math.max(state.vehiclesInside, approachingLocal)
+    : Math.max(localActiveCount + approachingLocal, state.vehiclesInside);
+  const effectiveOccupied = Math.max(sensorOccupied, vehiclesCount);
+  state.freeSlots = Math.max(0, usable - effectiveOccupied);
+  state.inTransitCount = Math.max(0, vehiclesCount - sensorOccupied);
 
   // Kiểm tra telemetry phần cứng còn sống không (ngưỡng 15 giây theo Mục 3-5, cảnh báo chậm 4.5 giây)
   const now = Date.now();

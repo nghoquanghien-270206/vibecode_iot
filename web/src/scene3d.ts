@@ -142,6 +142,12 @@ export class CityParking3D {
   private exitTotemTargetMesh: THREE.Mesh | null = null;
   private exitTotemBeaconLight: THREE.PointLight | null = null;
 
+  // Màn hình LCD 16x2 gắn trên nóc Cabin (đồng bộ thời gian thực từ Wokwi ESP32)
+  private cabinLcdCanvas: HTMLCanvasElement | null = null;
+  private cabinLcdCtx: CanvasRenderingContext2D | null = null;
+  private cabinLcdTex: THREE.CanvasTexture | null = null;
+  private lastCabinLcdKey: string = '';
+
   // Raycaster tương tác click chuột
   private raycaster = new THREE.Raycaster();
   private mouse = new THREE.Vector2();
@@ -583,21 +589,57 @@ export class CityParking3D {
     roof.castShadow = true;
     boothGroup.add(roof);
 
-    // Biển hiệu CABIN BẢO VỆ trên mái
-    const cabinSign = createFloatingBadge('CABIN BẢO VỆ (ESP32 • LCD • CÒI)', '#233b54', '#ffffff', 3.0, 0.52);
-    cabinSign.position.set(0, 3.25, 0);
+    // Bảng màn hình LCD 16x2 gắn trực tiếp trên nóc Cabin (đồng bộ trực tiếp LCD Wokwi ESP32)
+    this.cabinLcdCanvas = document.createElement('canvas');
+    this.cabinLcdCanvas.width = 512;
+    this.cabinLcdCanvas.height = 144;
+    this.cabinLcdCtx = this.cabinLcdCanvas.getContext('2d');
+    this.cabinLcdTex = new THREE.CanvasTexture(this.cabinLcdCanvas);
+    this.cabinLcdTex.anisotropy = 4;
+    this.updateCabinLcdDisplay(state.lcdLine1, state.lcdLine2, state.emergency);
+
+    const lcdHousing = new THREE.Mesh(
+      new THREE.BoxGeometry(2.35, 0.72, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.45, roughness: 0.35 })
+    );
+    lcdHousing.position.set(0, 3.08, 0);
+    lcdHousing.castShadow = true;
+    boothGroup.add(lcdHousing);
+
+    for (const px of [-0.85, 0.85]) {
+      const post = new THREE.Mesh(
+        new THREE.BoxGeometry(0.1, 0.16, 0.1),
+        new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5 })
+      );
+      post.position.set(px, 2.71, 0);
+      boothGroup.add(post);
+    }
+
+    const lcdScreenMat = new THREE.MeshBasicMaterial({ map: this.cabinLcdTex });
+    const lcdFront = new THREE.Mesh(new THREE.PlaneGeometry(2.16, 0.56), lcdScreenMat);
+    lcdFront.position.set(0, 3.08, 0.085);
+    boothGroup.add(lcdFront);
+
+    const lcdBack = new THREE.Mesh(new THREE.PlaneGeometry(2.16, 0.56), lcdScreenMat);
+    lcdBack.position.set(0, 3.08, -0.085);
+    lcdBack.rotation.y = Math.PI;
+    boothGroup.add(lcdBack);
+
+    // Biển hiệu CABIN BẢO VỆ trên đỉnh LCD
+    const cabinSign = createFloatingBadge('CABIN BẢO VỆ (ESP32 • LCD • CÒI)', '#233b54', '#ffffff', 3.0, 0.46);
+    cabinSign.position.set(0, 3.62, 0);
     boothGroup.add(cabinSign);
 
-    // Đèn còi báo động khẩn cấp gắn nóc Cabin
+    // Đèn còi báo động khẩn cấp gắn góc phải nóc Cabin
     this.alarmMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.16, 16, 16),
       new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x000000 })
     );
-    this.alarmMesh.position.set(0, 2.82, 0);
+    this.alarmMesh.position.set(1.05, 2.82, 0.85);
     boothGroup.add(this.alarmMesh);
 
     this.alarmBeacon = new THREE.PointLight(0xef4444, 0, 16);
-    this.alarmBeacon.position.set(0, 3.05, 0);
+    this.alarmBeacon.position.set(1.05, 3.05, 0.85);
     boothGroup.add(this.alarmBeacon);
 
     // Bàn trực nhân viên + màn hình đôi bên trong Cabin (thể hiện nhân viên ngồi trực quét & đưa thẻ qua cửa sổ)
@@ -1609,6 +1651,25 @@ export class CityParking3D {
 
     this.updateWater(now);
 
+    // 6B. Đồng bộ màn hình LCD 16x2 trên nóc Cabin 3D
+    if (state.mode === 'HARDWARE') {
+      this.updateCabinLcdDisplay(state.lcdLine1, state.lcdLine2, state.emergency);
+    } else {
+      const simL1 = state.fireAlert
+        ? '! CHAY THAT !'
+        : state.floodLevel >= 2
+          ? '! NGAP CAP 2 !'
+          : state.impactAlert
+            ? '! VA CHAM TRU !'
+            : `TRONG: ${state.freeSlots}/4 O`;
+      const simL2 = state.emergency
+        ? 'MO BARIE THOAT'
+        : state.freeSlots === 0
+          ? 'FULL [HET CHO!]'
+          : `T:${Math.round(state.tempC)}C W:${Math.round(state.waterLevelCm)}cm`;
+      this.updateCabinLcdDisplay(simL1, simL2, state.emergency);
+    }
+
     // 7. Đồng bộ đèn trạng thái đầu đọc RF-IN & RF-OUT trên hai bên đảo Cabin
     if (this.entryReaderBeaconLight && this.entryReaderTargetMesh) {
       let col = 0x16a34a;
@@ -1687,6 +1748,41 @@ export class CityParking3D {
 
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  private updateCabinLcdDisplay(line1: string, line2: string, isEmergency: boolean) {
+    if (!this.cabinLcdCtx || !this.cabinLcdTex || !this.cabinLcdCanvas) return;
+    const l1 = String(line1 || '').slice(0, 16);
+    const l2 = String(line2 || '').slice(0, 16);
+    const key = `${l1}|${l2}|${isEmergency}`;
+    if (key === this.lastCabinLcdKey) return;
+    this.lastCabinLcdKey = key;
+
+    const ctx = this.cabinLcdCtx;
+    const w = this.cabinLcdCanvas.width;
+    const h = this.cabinLcdCanvas.height;
+
+    ctx.fillStyle = isEmergency ? '#450a0a' : '#0b3d24';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = isEmergency ? '#991b1b' : '#14532d';
+    ctx.fillRect(0, 0, w, 24);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 14px "JetBrains Mono", "Consolas", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('LCD1602 · ESP32 CABIN', 14, 12);
+
+    ctx.strokeStyle = isEmergency ? '#f87171' : '#34d399';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+
+    ctx.fillStyle = isEmergency ? '#fecaca' : '#86efac';
+    ctx.font = 'bold 34px "JetBrains Mono", "Consolas", monospace';
+    ctx.fillText(l1, 18, 60);
+    ctx.fillText(l2, 18, 112);
+
+    this.cabinLcdTex.needsUpdate = true;
   }
 
   private onWindowResize = () => {

@@ -82,7 +82,7 @@ const [cmd1, decision1] = req1;
 assert.ok(cmd1, 'Phải có lệnh điều khiển gửi xuống ESP32');
 assert.equal(cmd1.payload.command, 'APPROVE_ENTRY');
 assert.equal(cmd1.payload.card_id, 'CARD_VIP_01');
-assert.equal(cmd1.payload.slot_id, 'A1');
+assert.equal(cmd1.payload.slot_id, '', 'Không gán cứng ô đỗ A1-B2 từ cổng vào');
 assert.ok(cmd1.payload.request_id.startsWith('cmd-entry-'));
 const entryCmdId = cmd1.payload.request_id;
 
@@ -110,7 +110,7 @@ assert.equal(cmdAck1, null, 'ACK không sinh thêm lệnh');
 assert.ok(decisionAck1, 'Phải phát quyết định duyệt sau ACK');
 assert.equal(decisionAck1.payload.event, 'NFC_ENTRY_APPROVED', 'NFC_ENTRY_APPROVED phát duy nhất sau ACK');
 assert.equal(decisionAck1.payload.card_id, 'CARD_VIP_01');
-assert.equal(decisionAck1.payload.slot_id, 'A1');
+assert.equal(decisionAck1.payload.slot_id, '');
 
 // -------------------------------------------------------------------------
 // TEST CA 3: Xử lý ACK lặp, ACK sai mã lệnh và ACK hết hạn
@@ -171,7 +171,7 @@ runner.dispatch({
 ctx = runner.getContext();
 assert.equal(ctx.pending, null, 'Pending phải được giải phóng');
 assert.ok(ctx.sessions['CARD_VIP_01'], 'Phiên gửi xe CARD_VIP_01 phải được tạo trong RAM');
-assert.equal(ctx.sessions['CARD_VIP_01'].slot_id, 'A1');
+assert.equal(ctx.sessions['CARD_VIP_01'].slot_id, '');
 
 // -------------------------------------------------------------------------
 // TEST CA 5: Xe thứ 2 (CARD_CAR_02) vào đỗ ô A2
@@ -189,7 +189,7 @@ const reqCar2 = runner.dispatch({
 });
 const car2CmdId = reqCar2[0].payload.request_id;
 assert.equal(reqCar2[0].payload.card_id, 'CARD_CAR_02');
-assert.equal(reqCar2[0].payload.slot_id, 'A2');
+assert.equal(reqCar2[0].payload.slot_id, '');
 
 // ACK cho xe 2, giao thẻ mô phỏng và hoàn tất vào
 runner.dispatch({
@@ -1016,10 +1016,10 @@ assert.ok(barrierClosedWithoutDispense[1].payload.reason.includes('thiếu bằn
 const auditRecB = runnerMqtt.getContext().audit_records['CARD_CAR_02'];
 assert.ok(auditRecB, 'Hồ sơ đối soát của CARD_CAR_02 phải được lưu');
 assert.equal(auditRecB.card_id, 'CARD_CAR_02');
-assert.equal(auditRecB.slot_id, 'A2');
+assert.equal(auditRecB.slot_id, '');
 assert.equal(auditRecB.gate_command_id, gateCmdIdB);
 
-// Thử yêu cầu cấp thẻ cho xe tiếp theo: CẢ Ô A2 VÀ THẺ CARD_CAR_02 ĐỀU ĐƯỢC GIỮ KHỎI CẤP LẠI!
+// Thử yêu cầu cấp thẻ cho xe tiếp theo: THẺ CARD_CAR_02 VÀ SUẤT TRONG HẦM ĐỀU ĐƯỢC GIỮ KHỎI CẤP LẠI!
 const nextReq = dispatchViaMqtt(runnerMqtt, 'hcmus/iot/smartparking/requests', {
   event: 'DISPENSE_REQUEST',
   command: 'DISPENSE_CARD',
@@ -1030,8 +1030,8 @@ const nextReq = dispatchViaMqtt(runnerMqtt, 'hcmus/iot/smartparking/requests', {
 });
 assert.notEqual(nextReq[0].payload.card_id, 'CARD_CAR_02', 'CARD_CAR_02 KHÔNG được tái cấp khi đang chờ đối soát!');
 assert.equal(nextReq[0].payload.card_id, 'CARD_CAR_03', 'Hệ thống an toàn cấp thẻ rảnh tiếp theo CARD_CAR_03');
-assert.notEqual(nextReq[0].payload.slot_id, 'A2', 'Ô A2 ĐANG CHỜ ĐỐI SOÁT - TUYỆT ĐỐI KHÔNG CẤP CHO XE TIẾP THEO!');
-assert.equal(nextReq[0].payload.slot_id, 'B1', 'Hệ thống cấp ô rảnh tiếp theo B1');
+assert.equal(nextReq[3].payload.capacity.audit_count, 1, 'Hồ sơ đối soát vẫn giữ 1 suất trong hầm');
+assert.equal(nextReq[3].payload.capacity.available_slots, 1, 'Còn 1 chỗ trống (1 active + 1 audit + 1 pending)');
 
 // Nhân viên kiểm tra đối soát camera và bấm nút thu hồi UID CARD_CAR_02 trên Dashboard
 const recoverCar2 = dispatchViaMqtt(runnerMqtt, 'operator_recover', {
@@ -1044,7 +1044,8 @@ const recoverCar2 = dispatchViaMqtt(runnerMqtt, 'operator_recover', {
 assert.ok(recoverCar2[1], 'Nhận phản hồi thu hồi thẻ');
 assert.equal(recoverCar2[1].payload.event, 'CARD_RECOVERED');
 assert.equal(recoverCar2[1].payload.card_id, 'CARD_CAR_02');
-assert.equal(recoverCar2[1].payload.freed_slot, 'A2', 'Giải phóng ô đỗ A2 khỏi hồ sơ đối soát');
+assert.equal(recoverCar2[1].payload.freed_slot, null, 'Giải phóng suất đối soát, không còn khái niệm gắn ô cứng');
+assert.equal(recoverCar2[3].payload.capacity.audit_count, 0, 'Hồ sơ đối soát đã giải phóng khỏi tổng xe trong hầm');
 assert.equal(runnerMqtt.getContext().card_pool['CARD_CAR_02'], 'IDLE', 'CARD_CAR_02 đã được thu hồi an toàn về kho rảnh IDLE!');
 assert.equal(runnerMqtt.getContext().audit_records['CARD_CAR_02'], undefined, 'Hồ sơ đối soát đã được dọn sạch');
 
@@ -1168,34 +1169,34 @@ assert.equal(runner17.getContext().card_pool['CARD_VIP_01'], 'NEEDS_RECONCILIATI
 const auditRec17 = runner17.getContext().audit_records['CARD_VIP_01'];
 assert.ok(auditRec17, 'Phải tạo và lưu hồ sơ đối soát');
 assert.equal(auditRec17.card_id, 'CARD_VIP_01', 'Lưu đúng UID');
-assert.equal(auditRec17.slot_id, 'A1', 'Lưu đúng ô đỗ');
+assert.equal(auditRec17.slot_id, '', 'Không gán cứng ô đỗ');
 assert.equal(auditRec17.gate_command_id, cmdId17, 'Lưu đúng mã lệnh');
 
-// Kiểm tra giữ ô A1 và UID CARD_VIP_01 khỏi cấp lại cho xe tiếp theo
+// Kiểm tra giữ suất đối soát và UID CARD_VIP_01 khỏi cấp lại cho xe tiếp theo
 const car2Req17 = runner17.dispatch({
   topic: 'hcmus/iot/smartparking/requests',
   payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', client_request_id: 'req-17-02', request_id: 'req-17-02', timestamp: now + 5000 }
 });
 assert.notEqual(car2Req17[0].payload.card_id, 'CARD_VIP_01', 'CARD_VIP_01 đang chờ đối soát, không cấp lại');
 assert.equal(car2Req17[0].payload.card_id, 'CARD_CAR_02', 'Cấp UID rảnh tiếp theo CARD_CAR_02');
-assert.notEqual(car2Req17[0].payload.slot_id, 'A1', 'Ô A1 ĐANG CHỜ ĐỐI SOÁT - TUYỆT ĐỐI KHÔNG CẤP CHO XE TIẾP THEO!');
-assert.equal(car2Req17[0].payload.slot_id, 'A2', 'Cấp ô rảnh tiếp theo A2');
+assert.equal(car2Req17[3].payload.capacity.audit_count, 1, 'Giữ đúng 1 suất chờ đối soát');
+assert.equal(car2Req17[3].payload.capacity.available_slots, 2, '4 - (1 đối soát + 1 xe mới vào) = 2 chỗ trống');
 
 // -------------------------------------------------------------------------
 // 17.4. NHÂN VIÊN XÁC NHẬN TÌNH TRẠNG XE VÀ THẺ (CONFIRM_AUDIT HOẶC RECOVER_CARD)
 // -------------------------------------------------------------------------
 console.log('Test 17.4: Nhân viên xác nhận tình trạng xe và thẻ...');
-// 17.4a: Nhân viên xác nhận xe thực tế đang đỗ trong ô -> Kích hoạt phiên đỗ xe
+// 17.4a: Nhân viên xác nhận xe thực tế đang đỗ trong hầm -> Kích hoạt phiên đỗ xe
 const auditConfirmResult = runner17.dispatch({
   topic: 'operator_audit',
   payload: { command: 'CONFIRM_AUDIT', card_id: 'CARD_VIP_01', gate_command_id: cmdId17 }
 });
 assert.equal(auditConfirmResult[1].payload.event, 'AUDIT_CONFIRMED');
 assert.equal(auditConfirmResult[1].payload.card_id, 'CARD_VIP_01');
-assert.equal(auditConfirmResult[1].payload.slot_id, 'A1');
+assert.equal(auditConfirmResult[1].payload.slot_id, '');
 assert.equal(runner17.getContext().card_pool['CARD_VIP_01'], 'IN_USE');
 assert.ok(runner17.getContext().sessions['CARD_VIP_01'], 'Phiên đỗ xe của CARD_VIP_01 đã được kích hoạt');
-assert.equal(runner17.getContext().sessions['CARD_VIP_01'].slot_id, 'A1');
+assert.equal(runner17.getContext().sessions['CARD_VIP_01'].slot_id, '');
 assert.equal(runner17.getContext().audit_records['CARD_VIP_01'], undefined, 'Hồ sơ đối soát đã được giải phóng sau khi xác nhận');
 
 // -------------------------------------------------------------------------
@@ -1252,7 +1253,8 @@ const req18_2 = runner18.dispatch({
 });
 const cmdId18_2 = req18_2[0].payload.request_id;
 assert.equal(req18_2[0].payload.card_id, 'CARD_CAR_02');
-assert.equal(req18_2[0].payload.slot_id, 'A1'); // Ô A1 rảnh do xe 1 quay đầu nhả ô
+assert.equal(req18_2[0].payload.slot_id, '');
+assert.equal(req18_2[3].payload.capacity.available_slots, 3, 'Xe 1 quay đầu nên sức chứa còn 3/4 khi xe 2 vào');
 
 runner18.dispatch({
   topic: 'hcmus/iot/smartparking/events',
@@ -1272,7 +1274,7 @@ assert.deepEqual(decisionPayload.recovery_cards, ['CARD_VIP_01'], 'recovery_card
 // audit_list CHỈ chứa hồ sơ đối soát chưa rõ xe còn trong bãi
 assert.ok(decisionPayload.audit_list && decisionPayload.audit_list.length === 1, 'audit_list chứa đúng 1 hồ sơ đối soát');
 assert.equal(decisionPayload.audit_list[0].card_id, 'CARD_CAR_02');
-assert.equal(decisionPayload.audit_list[0].slot_id, 'A1');
+assert.equal(decisionPayload.audit_list[0].slot_id, '');
 assert.equal(decisionPayload.audit_list[0].gate_command_id, cmdId18_2);
 
 // 18.2. THAO TÁC SAI HOẶC GẮN SAI HỒ SƠ -> BỊ TỪ CHỐI (KIỂM TRA CẢ UID VÀ GATE_COMMAND_ID)
@@ -1332,19 +1334,18 @@ const confirmOpt1 = runner18.dispatch({
 });
 assert.equal(confirmOpt1[1].payload.event, 'AUDIT_CONFIRMED');
 assert.equal(confirmOpt1[1].payload.card_id, 'CARD_CAR_02');
-assert.equal(confirmOpt1[1].payload.slot_id, 'A1');
-// Xác nhận phiên đỗ xe được kích hoạt, giữ ô A1 và UID CARD_CAR_02 ở trạng thái IN_USE
+assert.equal(confirmOpt1[1].payload.slot_id, '');
+// Xác nhận phiên đỗ xe được kích hoạt, giữ 1 suất trong hầm và UID CARD_CAR_02 ở trạng thái IN_USE
 assert.equal(runner18.getContext().card_pool['CARD_CAR_02'], 'IN_USE');
 assert.ok(runner18.getContext().sessions['CARD_CAR_02'], 'Phiên gửi đã được lưu trong sessions');
-assert.equal(runner18.getContext().sessions['CARD_CAR_02'].slot_id, 'A1');
+assert.equal(runner18.getContext().sessions['CARD_CAR_02'].slot_id, '');
 assert.equal(runner18.getContext().audit_records['CARD_CAR_02'], undefined, 'Hồ sơ đối soát đã được xóa');
-// Ô A1 đang có phiên nên tiếp tục không được cấp cho xe mới
+// Phiên của CARD_CAR_02 đang giữ 1 suất nên khi xe mới vào chỉ còn 2/4 chỗ
 const checkA1 = runner18.dispatch({
   topic: 'hcmus/iot/smartparking/requests',
   payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', client_request_id: 'req-check-a1', request_id: 'req-check-a1', timestamp: now + 2000 }
 });
-assert.notEqual(checkA1[0].payload.slot_id, 'A1', 'Ô A1 vẫn được giữ cho xe đang đỗ!');
-assert.equal(checkA1[0].payload.slot_id, 'A2', 'Cấp sang ô rảnh tiếp theo A2');
+assert.equal(checkA1[3].payload.capacity.available_slots, 2, 'Còn 2/4 chỗ (1 đang gửi + 1 đang vào)');
 
 // 18.4. NGHIỆM THU LỰA CHỌN 2: "Xe không còn trong bãi, đã nhận lại thẻ — nhả ô và UID" (RECOVER_CARD)
 console.log('Test 18.4: Nghiệm thu Lựa chọn 2: Xe không còn trong bãi — nhả ô và UID...');
@@ -1382,17 +1383,18 @@ const releaseOpt2 = runner18.dispatch({
 });
 assert.equal(releaseOpt2[1].payload.event, 'CARD_RECOVERED');
 assert.equal(releaseOpt2[1].payload.card_id, 'CARD_CAR_03');
-assert.equal(releaseOpt2[1].payload.freed_slot, 'A2', 'Giải phóng ô đỗ A2');
+assert.equal(releaseOpt2[1].payload.freed_slot, null, 'Giải phóng suất đối soát');
+assert.equal(releaseOpt2[3].payload.capacity.available_slots, 3, 'Còn lại 3/4 chỗ trống sau khi nhả hồ sơ đối soát');
 assert.equal(runner18.getContext().card_pool['CARD_CAR_03'], 'IDLE', 'CARD_CAR_03 đã về kho rảnh IDLE');
 assert.equal(runner18.getContext().audit_records['CARD_CAR_03'], undefined, 'Hồ sơ đối soát đã được xóa sạch');
 
-// Kiểm tra ô A2 và UID CARD_CAR_03 ngay lập tức sẵn sàng cấp lại cho xe mới!
+// Kiểm tra suất trống và UID CARD_CAR_03 ngay lập tức sẵn sàng cấp lại cho xe mới!
 const checkFreeA2 = runner18.dispatch({
   topic: 'hcmus/iot/smartparking/requests',
   payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', client_request_id: 'req-check-free', request_id: 'req-check-free', timestamp: now + 3000 }
 });
 assert.equal(checkFreeA2[0].payload.card_id, 'CARD_CAR_03', 'CARD_CAR_03 đã được tái cấp ngay lập tức!');
-assert.equal(checkFreeA2[0].payload.slot_id, 'A2', 'Ô A2 đã được tái cấp ngay lập tức!');
+assert.equal(checkFreeA2[3].payload.capacity.available_slots, 2, 'Cấp lại suất trống ngay lập tức (4 -> 3 -> 2)');
 // Xóa pending sau kiểm tra để giải phóng cổng
 runner18.getContext().pending = null;
 
@@ -1422,7 +1424,7 @@ const req18_5_1 = runner18_5.dispatch({
 });
 const cmdOld1 = req18_5_1[0].payload.gate_command_id;
 assert.equal(req18_5_1[0].payload.card_id, 'CARD_VIP_01');
-assert.equal(req18_5_1[0].payload.slot_id, 'A1');
+assert.equal(req18_5_1[0].payload.slot_id, '');
 
 // ESP32 ACK
 runner18_5.dispatch({
@@ -1459,7 +1461,7 @@ const req18_5_2 = runner18_5.dispatch({
 });
 const cmdNew2 = req18_5_2[0].payload.gate_command_id;
 assert.equal(req18_5_2[0].payload.card_id, 'CARD_VIP_01', 'Cùng thẻ CARD_VIP_01 được cấp lại cho xe 2!');
-assert.equal(req18_5_2[0].payload.slot_id, 'A1', 'Ô A1 được cấp lại cho xe 2!');
+assert.equal(req18_5_2[0].payload.slot_id, '');
 assert.notEqual(cmdNew2, cmdOld1, 'Mã lệnh mới của xe 2 phải khác hoàn toàn mã lệnh cũ của xe 1!');
 
 // ESP32 ACK cho xe 2
@@ -1483,7 +1485,7 @@ const close2 = runner18_5.dispatch({
 assert.equal(runner18_5.getContext().card_pool['CARD_VIP_01'], 'IN_USE');
 assert.ok(runner18_5.getContext().sessions['CARD_VIP_01'], 'Phiên mới của xe 2 đã được tạo');
 const session2EntryTime = runner18_5.getContext().sessions['CARD_VIP_01'].entry;
-assert.equal(runner18_5.getContext().sessions['CARD_VIP_01'].slot_id, 'A1');
+assert.equal(runner18_5.getContext().sessions['CARD_VIP_01'].slot_id, '');
 
 // Bước c: Trình duyệt cũ của nhân viên còn hiển thị dòng hồ sơ đối soát cũ (mang cmdOld1).
 // Nhân viên bấm Lựa chọn 1: "Xe đang đỗ — xác nhận phiên" với mã lệnh cũ cmdOld1
@@ -1505,20 +1507,20 @@ const staleRecoverResult = runner18_5.dispatch({
 // Backend PHẢI từ chối ngay lập tức!
 assert.equal(staleRecoverResult[1].payload.event, 'REQUEST_REJECTED');
 
-// Bước d: XÁC NHẬN PHIÊN, Ô VÀ UID MỚI ĐỀU KHÔNG ĐỔI!
-console.log('Kiểm tra xác nhận: Phiên, ô đỗ và UID mới của xe 2 TUYỆT ĐỐI KHÔNG BỊ BIẾN ĐỔI...');
+// Bước d: XÁC NHẬN PHIÊN, SUẤT VÀ UID MỚI ĐỀU KHÔNG ĐỔI!
+console.log('Kiểm tra xác nhận: Phiên, suất và UID mới của xe 2 TUYỆT ĐỐI KHÔNG BỊ BIẾN ĐỔI...');
 // 1. Phiên mới của xe 2 vẫn nguyên vẹn
 assert.ok(runner18_5.getContext().sessions['CARD_VIP_01'], 'Phiên xe 2 vẫn tồn tại nguyên vẹn');
-assert.equal(runner18_5.getContext().sessions['CARD_VIP_01'].slot_id, 'A1', 'Ô đỗ của xe 2 vẫn là A1');
+assert.equal(runner18_5.getContext().sessions['CARD_VIP_01'].slot_id, '');
 assert.equal(runner18_5.getContext().sessions['CARD_VIP_01'].entry, session2EntryTime, 'Mốc giờ vào của xe 2 không bị thay đổi');
 
-// 2. Ô A1 vẫn đang bị giữ bởi phiên xe 2, không bị nhả về free
+// 2. Suất trong hầm vẫn đang bị giữ bởi phiên xe 2
 const nextCarAttempt = runner18_5.dispatch({
   topic: 'hcmus/iot/smartparking/requests',
   payload: { event: 'DISPENSE_REQUEST', command: 'DISPENSE_CARD', direction: 'ENTRY', client_request_id: 'next-car', request_id: 'next-car' }
 });
-assert.notEqual(nextCarAttempt[0].payload.slot_id, 'A1', 'Ô A1 TUYỆT ĐỐI KHÔNG BỊ GIẢI PHÓNG NHẦM CHO XE KHÁC!');
-assert.equal(nextCarAttempt[0].payload.slot_id, 'A2', 'Xe tiếp theo được cấp ô rảnh A2');
+assert.equal(nextCarAttempt[3].payload.capacity.vehicles_inside, 1, 'Suất xe 2 vẫn được giữ!');
+assert.equal(nextCarAttempt[3].payload.capacity.available_slots, 2, 'Xe tiếp theo giảm chỗ trống còn 2/4');
 assert.notEqual(nextCarAttempt[0].payload.card_id, 'CARD_VIP_01', 'CARD_VIP_01 vẫn đang IN_USE, không bị cấp trùng!');
 
 // 3. Trạng thái thẻ CARD_VIP_01 vẫn là IN_USE (không bị reset về IDLE)

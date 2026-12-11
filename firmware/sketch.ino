@@ -44,6 +44,7 @@ const int PIN_SPI_MISO    = 19;
 const int PIN_SPI_MOSI    = 23;
 const int PIN_RFID_IN_SS  = 5;  // SDA/CS đầu đọc RF-IN (Làn Vào)
 const int PIN_RFID_OUT_SS = 17; // SDA/CS đầu đọc RF-OUT (Làn Ra)
+const int PIN_RFID_RST    = 12; // Chân RST chung qua breadboard chia bus (đánh thức 2 MFRC522)
 
 const int PIN_SERVO_IN    = 25; // Barie Làn Vào (PWM 50Hz)
 const int PIN_SERVO_OUT   = 26; // Barie Làn Ra (PWM 50Hz)
@@ -135,6 +136,7 @@ bool virtualSlotOccupied[4] = { false, false, false, false };
 bool slotLocked[4]          = { false, false, false, false };
 const unsigned long SLOT_FILTER_MS = 300;
 int freeSlots = 4;
+int vehiclesInside = 0;
 
 // 6. Trạng thái 2 Barie độc lập + FSM S1/S2 riêng cho từng làn
 enum GatePassageState {
@@ -227,6 +229,8 @@ unsigned long lastReconnectMs    = 0;
 unsigned long lastBuzzerToggleMs = 0;
 bool buzzerToneHigh = false;
 bool statusDirty = false;
+String lcdLine1 = "HCMUS SMART PARK";
+String lcdLine2 = "KHOI DONG V3...";
 const unsigned long PUBLISH_INTERVAL = 1500;
 const unsigned long FAST_PUB_MIN_MS  = 250;
 
@@ -282,13 +286,35 @@ bool isSlotOccupied(int i) {
   return hwSlotOccupied[i] || virtualSlotOccupied[i];
 }
 
-int computeFreeSlots() {
+int computeSensorOccupied() {
   int count = 0;
   for (int i = 0; i < 4; ++i) {
-    if (!isSlotOccupied(i) && !slotLocked[i]) count++;
+    if (!slotLocked[i] && isSlotOccupied(i)) count++;
   }
-  freeSlots = count;
   return count;
+}
+
+int computeLockedSlots() {
+  int count = 0;
+  for (int i = 0; i < 4; ++i) {
+    if (slotLocked[i]) count++;
+  }
+  return count;
+}
+
+int computeInTransit() {
+  int diff = vehiclesInside - computeSensorOccupied();
+  return (diff > 0) ? diff : 0;
+}
+
+int computeFreeSlots() {
+  int usable = 4 - computeLockedSlots();
+  int sensorOcc = computeSensorOccupied();
+  int effectiveOcc = (vehiclesInside > sensorOcc) ? vehiclesInside : sensorOcc;
+  int avail = usable - effectiveOcc;
+  if (avail < 0) avail = 0;
+  freeSlots = avail;
+  return avail;
 }
 
 void updateSlotRgbLeds() {
@@ -305,11 +331,17 @@ void updateSlotRgbLeds() {
 }
 
 void showLcd(const String& line1, const String& line2) {
+  String l1 = line1.substring(0, 16);
+  String l2 = line2.substring(0, 16);
+  if (l1 == lcdLine1 && l2 == lcdLine2) return;
+  lcdLine1 = l1;
+  lcdLine2 = l2;
   lcd.clear();
   lcd.setCursor(0, 0);
-  lcd.print(line1.substring(0, 16));
+  lcd.print(l1);
   lcd.setCursor(0, 1);
-  lcd.print(line2.substring(0, 16));
+  lcd.print(l2);
+  statusDirty = true;
 }
 
 void updateIdleLcd() {
@@ -325,7 +357,12 @@ void updateIdleLcd() {
     showLcd("NGAP NHE >=20CM", "BOM THOAT R3 ON");
   } else {
     String l1 = "TRONG: " + String(computeFreeSlots()) + "/4 O";
-    String l2 = (freeSlots == 0) ? "FULL [HET CHO!]" : ("T:" + String((int)tempC) + "C W:" + String((int)waterLevelCm) + "cm");
+    int inTransit = computeInTransit();
+    String l2 = (freeSlots == 0)
+      ? "FULL [HET CHO!]"
+      : (inTransit > 0
+          ? ("TIM O:" + String(inTransit) + " T:" + String((int)tempC) + "C")
+          : ("T:" + String((int)tempC) + "C W:" + String((int)waterLevelCm) + "cm"));
     showLcd(l1, l2);
   }
 }
@@ -415,10 +452,19 @@ bool closeGate(GateChannel& g, bool passageConfirmed = false, bool forceForFlood
     serializeJson(doc, buf);
     mqttClient.publish(TOPIC_EVENTS, buf);
 
-    if (passageConfirmed && g.isExit) {
-      currentExitUid = "";
-      currentExitTurnId = "";
-      exitUidAssignedTime = 0;
+    if (passageConfirmed) {
+      if (!g.isExit) {
+        if (vehiclesInside < 4) vehiclesInside++;
+      } else {
+        if (vehiclesInside > 0) vehiclesInside--;
+        currentExitUid = "";
+        currentExitTurnId = "";
+        exitUidAssignedTime = 0;
+      }
+      computeFreeSlots();
+      if (!isEmergency && !gasAlert && floodLevel == 0) {
+        updateIdleLcd();
+      }
     }
     g.commandId = "";
     g.turnId = "";
@@ -688,11 +734,14 @@ void handleRfidInScan(const String& uidHex) {
     tone(PIN_BUZZER, 400, 200);
     return;
   }
-  if (gateIn.isOpen) return;
+  if (gateIn.isOpen) {
+    Serial.println(F("[RF-IN] Bo qua quet the: Barie Vao dang mo!"));
+    return;
+  }
 
   String mappedCard = mapUidToCardId(uidHex);
   String reqId = "disp-" + String(millis());
-  showLcd("RF-IN:" + uidHex.substring(0, 8), mappedCard.length() > 0 ? mappedCard : "XIN CAP LUOT...");
+  showLcd("RF-IN:" + uidHex.substring(0, 8), "CHO BIEN SO...");
   tone(PIN_BUZZER, 1200, 80);
   Serial.printf("[RF-IN] Quet the UID=%s -> card=%s\n", uidHex.c_str(), mappedCard.length() > 0 ? mappedCard.c_str() : "AUTO");
 
@@ -705,6 +754,7 @@ void handleRfidInScan(const String& uidHex) {
   doc["event"] = "DISPENSE_REQUEST";
   doc["command"] = "DISPENSE_CARD";
   doc["direction"] = "ENTRY";
+  doc["require_plate"] = true;
   doc["rfid_uid"] = uidHex;
   if (mappedCard.length() > 0) doc["card_id"] = mappedCard;
   doc["request_id"] = reqId;
@@ -778,6 +828,11 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     return;
   }
 
+  const char* evt = doc["event"] | "";
+  if (evt[0] && String(evt) == "COMMAND_ACK") {
+    return; // Phòng vệ vòng lặp phản hồi ACK
+  }
+
   const char* cmd = doc["command"];
   if (!cmd) return;
   const String command(cmd);
@@ -785,12 +840,9 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
   bool accepted = false;
   String ackReason = "OK";
 
-  // 1) Duyệt xe vào (Barie Vào)
+  // 1) Duyệt xe vào (Barie Vào) - không gán cứng ô đỗ, kiểm tra theo tổng chỗ trống khả dụng
   if (command == "APPROVE_ENTRY") {
     const char* card = doc["card_id"] | "";
-    const char* slot = doc["slot_id"] | "";
-    int idx = -1;
-    for (int i = 0; i < 4; ++i) if (String(slot) == SLOT_IDS[i]) idx = i;
 
     if (fireAlert || impactAlert) {
       ackReason = "EMERGENCY_LOCK";
@@ -798,14 +850,21 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
       ackReason = "FLOOD_L2_ENTRY_BLOCKED";
     } else if (gateIn.isOpen) {
       ackReason = "GATE_IN_BUSY";
-    } else if (card[0] && idx >= 0 && !slotLocked[idx]) {
+    } else if (computeFreeSlots() <= 0) {
+      ackReason = "PARKING_FULL";
+    } else if (card[0]) {
       accepted = true;
       gateIn.commandId = String(doc["gate_command_id"] | doc["request_id"] | doc["commandId"] | "");
       gateIn.turnId = "";
       openGate(gateIn, "NODE_RED_ENTRY");
-      showLcd("CAP THE: " + String(card).substring(0, 7), "VAO O: " + String(slot));
+      const char* entryPlate = doc["entry_plate"] | "";
+      if (entryPlate[0]) {
+        showLcd(String(entryPlate), "MO BARIE VAO");
+      } else {
+        showLcd("THE: " + String(card).substring(0, 11), "MO BARIE VAO");
+      }
     } else {
-      ackReason = "INVALID_SLOT_OR_LOCKED";
+      ackReason = "INVALID_CARD";
     }
   }
   // 2) Duyệt xe ra (Barie Ra)
@@ -903,34 +962,39 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
   else if (command == "MANUAL_GATE") {
     String lane = String(doc["lane"] | doc["direction"] | "ENTRY");
     lane.toUpperCase();
-    String action = String(doc["action"] | "OPEN");
+    String action = String(doc["action"] | "");
     action.toUpperCase();
 
-    auto applyLane = [&](GateChannel& g) -> bool {
-      if (action == "OPEN") {
-        if (impactAlert) { ackReason = "INTERLOCK_IMPACT_ACTIVE"; return false; }
-        if (!g.isExit && floodLevel == 2 && !fireAlert) { ackReason = "INTERLOCK_FLOOD_L2_ENTRY_BLOCKED"; return false; }
-        openGate(g, "DASHBOARD_MANUAL_OPEN", true);
-        return true;
-      } else {
-        if (fireAlert) { ackReason = "INTERLOCK_FIRE_OPEN_REQUIRED"; return false; }
-        if (impactAlert) { ackReason = "INTERLOCK_IMPACT_ACTIVE"; return false; }
-        if (g.isExit && floodLevel == 2) { ackReason = "INTERLOCK_FLOOD_L2_EXIT_OPEN"; return false; }
-        bool obs = g.isExit ? isGateOutObstacle() : isGateInObstacle();
-        if (obs) { ackReason = "INTERLOCK_OBSTACLE_UNDER_BARRIER"; return false; }
-        closeGate(g, false, false, "MANUAL_CLOSE");
-        return true;
-      }
-    };
-
-    if (lane == "BOTH") {
-      bool ok1 = applyLane(gateIn);
-      bool ok2 = applyLane(gateOut);
-      accepted = ok1 && ok2;
-    } else if (lane == "EXIT" || lane == "OUT") {
-      accepted = applyLane(gateOut);
+    if (action != "OPEN" && action != "CLOSE") {
+      accepted = false;
+      ackReason = "INVALID_GATE_ACTION";
     } else {
-      accepted = applyLane(gateIn);
+      auto applyLane = [&](GateChannel& g) -> bool {
+        if (action == "OPEN") {
+          if (impactAlert) { ackReason = "INTERLOCK_IMPACT_ACTIVE"; return false; }
+          if (!g.isExit && floodLevel == 2 && !fireAlert) { ackReason = "INTERLOCK_FLOOD_L2_ENTRY_BLOCKED"; return false; }
+          openGate(g, "DASHBOARD_MANUAL_OPEN", true);
+          return true;
+        } else {
+          if (fireAlert) { ackReason = "INTERLOCK_FIRE_OPEN_REQUIRED"; return false; }
+          if (impactAlert) { ackReason = "INTERLOCK_IMPACT_ACTIVE"; return false; }
+          if (g.isExit && floodLevel == 2) { ackReason = "INTERLOCK_FLOOD_L2_EXIT_OPEN"; return false; }
+          bool obs = g.isExit ? isGateOutObstacle() : isGateInObstacle();
+          if (obs) { ackReason = "INTERLOCK_OBSTACLE_UNDER_BARRIER"; return false; }
+          closeGate(g, false, false, "MANUAL_CLOSE");
+          return true;
+        }
+      };
+
+      if (lane == "BOTH") {
+        bool ok1 = applyLane(gateIn);
+        bool ok2 = applyLane(gateOut);
+        accepted = ok1 && ok2;
+      } else if (lane == "EXIT" || lane == "OUT") {
+        accepted = applyLane(gateOut);
+      } else {
+        accepted = applyLane(gateIn);
+      }
     }
   }
   else if (command == "SET_FAN") {
@@ -1055,6 +1119,19 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     accepted = true;
     ackReason = "CONFIG_UPDATED";
   }
+  else if (command == "SYNC_CAPACITY") {
+    int nextCount = doc["vehicles_inside"] | vehiclesInside;
+    if (nextCount < 0) nextCount = 0;
+    if (nextCount > 4) nextCount = 4;
+    vehiclesInside = nextCount;
+    computeFreeSlots();
+    if (!gateIn.isOpen && !gateOut.isOpen && !isEmergency && !gasAlert && floodLevel == 0) {
+      updateIdleLcd();
+    }
+    statusDirty = true;
+    accepted = true;
+    ackReason = "CAPACITY_SYNCED";
+  }
   else if (command == "RESET_EMERGENCY") {
     bool emgDown = (digitalRead(PIN_BTN_EMG) == LOW);
     accepted = tryResetEmergency(ackReason, emgDown);
@@ -1165,11 +1242,15 @@ void processEnvironmentSensors() {
   luxValue = powf((50000.0f * powf(10.0f, 0.7f)) / max(1.0f, r), 1.0f / 0.7f);
   if (isnan(luxValue) || luxValue > 10000.0f) luxValue = 10000.0f;
 
-  // 3) DHT22 Nhiệt độ & Độ ẩm
-  float t = dht.readTemperature();
-  float h = dht.readHumidity();
-  if (!isnan(t)) tempC = t;
-  if (!isnan(h)) humidityPct = h;
+  // 3) DHT22 Nhiệt độ & Độ ẩm (chỉ đọc mỗi 2s và sau cửa sổ đo ECHO 28ms để tránh InterruptLock cắt xung siêu âm)
+  static unsigned long lastDhtReadMs = 0;
+  if ((now - lastDhtReadMs >= 2000) && (now - lastUsTriggerMs >= 28)) {
+    lastDhtReadMs = now;
+    float t = dht.readTemperature();
+    float h = dht.readHumidity();
+    if (!isnan(t)) tempC = t;
+    if (!isnan(h)) humidityPct = h;
+  }
 
   // 4) MPU6050 Gia tốc & Góc nghiêng
   if (mpuReady) {
@@ -1262,6 +1343,9 @@ void publishStatus() {
   doc["device_id"]        = MQTT_CLIENT_ID;
   doc["free_slots"]       = freeSlots;
   doc["total_slots"]      = 4;
+  doc["vehicles_inside"]  = vehiclesInside;
+  doc["sensor_occupied"]  = computeSensorOccupied();
+  doc["in_transit"]       = computeInTransit();
   doc["barrier_open"]     = (gateIn.isOpen || gateOut.isOpen);
   doc["barrier_in_open"]  = gateIn.isOpen;
   doc["barrier_out_open"] = gateOut.isOpen;
@@ -1275,6 +1359,8 @@ void publishStatus() {
   doc["dark_alert"]       = darkAlert;
   doc["sprinkler_active"] = relayFire;
   doc["emergency_cause"]  = emergencyCause;
+  doc["lcd_line1"]        = lcdLine1;
+  doc["lcd_line2"]        = lcdLine2;
 
   doc["mq2_value"]        = mq2Value;
   doc["temp_c"]           = roundf(tempC * 10.0f) / 10.0f;
@@ -1359,15 +1445,25 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(ECHO_CH_PINS[1]), usChIsr_1, CHANGE);
   attachInterrupt(digitalPinToInterrupt(ECHO_CH_PINS[2]), usChIsr_2, CHANGE);
 
-  // Kéo cả 2 chân SS của MFRC522 lên HIGH trước khi khởi tạo bus SPI để tránh xung đột MISO
+  // Kéo cả 2 chân SS của MFRC522 lên HIGH và phát xung Reset cứng qua GPIO 12 trước khi khởi tạo SPI
   pinMode(PIN_RFID_IN_SS, OUTPUT);
   pinMode(PIN_RFID_OUT_SS, OUTPUT);
   digitalWrite(PIN_RFID_IN_SS, HIGH);
   digitalWrite(PIN_RFID_OUT_SS, HIGH);
+  pinMode(PIN_RFID_RST, OUTPUT);
+  digitalWrite(PIN_RFID_RST, LOW);
+  delay(20);
+  digitalWrite(PIN_RFID_RST, HIGH);
+  delay(50);
   SPI.begin(PIN_SPI_SCK, PIN_SPI_MISO, PIN_SPI_MOSI);
   rfidIn.PCD_Init();
+  rfidIn.PCD_AntennaOn();
   delay(20);
   rfidOut.PCD_Init();
+  rfidOut.PCD_AntennaOn();
+  Serial.printf("[RFID] RF-IN ver=0x%02X, RF-OUT ver=0x%02X\n",
+                rfidIn.PCD_ReadRegister(MFRC522::VersionReg),
+                rfidOut.PCD_ReadRegister(MFRC522::VersionReg));
 
   servoIn.attach(PIN_SERVO_IN);
   servoOut.attach(PIN_SERVO_OUT);
@@ -1409,7 +1505,7 @@ void loop() {
   unsigned long now = millis();
 
   // 2) Quét 2 đầu đọc thẻ RFID thật MFRC522 riêng Làn Vào (RF-IN) & Làn Ra (RF-OUT)
-  if (now - lastRfidPollMs >= 80) {
+  if (now - lastRfidPollMs >= 50) {
     lastRfidPollMs = now;
     if (now - lastRfidInMs >= RFID_COOLDOWN_MS) {
       String uidIn = readRfidUidHex(rfidIn);

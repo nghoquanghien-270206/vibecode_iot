@@ -294,7 +294,9 @@ document.addEventListener('DOMContentLoaded', () => {
       valSlots.textContent = `ĐẦY (0/${curState.totalSlots})`;
       dotSlots.className = 'status-indicator ind-red';
     } else {
-      valSlots.textContent = `${curState.freeSlots} / ${curState.totalSlots}`;
+      valSlots.textContent = curState.inTransitCount > 0
+        ? `${curState.freeSlots} / ${curState.totalSlots} (${curState.inTransitCount} tìm ô)`
+        : `${curState.freeSlots} / ${curState.totalSlots}`;
       dotSlots.className = 'status-indicator ind-green';
     }
 
@@ -561,10 +563,22 @@ function renderSessions(sessions: ParkingSession[]) {
     .join('');
 }
 
+let lastRenderedLogsKey = '';
+let hasInitializedLogsScroll = false;
+
 function renderTerminalLogs(logs: any[]) {
   const container = document.getElementById('terminal-logs')!;
+  const key = logs.length === 0 ? '0' : `${logs.length}:${logs[0].id}:${logs[logs.length - 1].id}`;
+  if (key === lastRenderedLogsKey) return;
+
+  const wasNearBottom =
+    !hasInitializedLogsScroll ||
+    container.scrollHeight - container.scrollTop - container.clientHeight <= 24;
+  const prevScrollTop = container.scrollTop;
+
   container.innerHTML = logs
-    .slice(0, 10)
+    .slice(0, 50)
+    .reverse()
     .map((l) => `
       <div class="stream-row">
         <span class="stream-time">${l.time}</span>
@@ -573,4 +587,13 @@ function renderTerminalLogs(logs: any[]) {
       </div>
     `)
     .join('');
+
+  lastRenderedLogsKey = key;
+  hasInitializedLogsScroll = true;
+
+  if (wasNearBottom) {
+    container.scrollTop = container.scrollHeight;
+  } else {
+    container.scrollTop = prevScrollTop;
+  }
 }

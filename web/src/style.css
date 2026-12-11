@@ -905,10 +905,12 @@ body, html {
 }
 
 .console-stream {
+  flex: 1;
+  min-height: 0;
   padding: 6px 12px;
   overflow-y: auto;
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
   gap: 3px;
   font-family: var(--font-mono);
   font-size: 10.5px;
