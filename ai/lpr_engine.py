@@ -60,8 +60,8 @@ def _estimate_deskew_angle(crop_bgr: np.ndarray, max_abs_angle: float = 15.0) ->
         return 0.0
 
     angles: list[float] = []
-    for line in lines[:, 0]:
-        x1, y1, x2, y2 = line
+    for line in lines.reshape(-1, 4):
+        x1, y1, x2, y2 = [float(v) for v in line]
         dx = x2 - x1
         dy = y2 - y1
         if abs(dx) < 1e-3:

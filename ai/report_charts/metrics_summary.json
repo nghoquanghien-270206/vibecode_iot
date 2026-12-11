@@ -1,0 +1,25 @@
+{
+  "model": "yolo11s.pt",
+  "imgsz": 640,
+  "eval_split": "test",
+  "dataset": "johnkhanhnguyen/vietnamese-license-plate",
+  "num_train": 5845,
+  "num_val": 1680,
+  "num_test": 832,
+  "classes": {
+    "0": "0"
+  },
+  "precision": 0.9941,
+  "recall": 0.994,
+  "f1_score": 0.994,
+  "mAP50": 0.9986,
+  "mAP50_95": 0.6934,
+  "inference_ms_per_img_gpu": 11.32,
+  "fps_gpu": 88.3,
+  "e2e_ocr_benchmark": {
+    "sample_size": 100,
+    "detection_rate_pct": 100.0,
+    "valid_vn_plate_format_pct": 87.0,
+    "avg_e2e_latency_ms": 413.14
+  }
+}
