@@ -554,4 +554,54 @@ function sendOnlineStatus(runner: ReturnType<typeof createCoreRunner>, overrides
   console.log('  [OK] Regression V2.1+V2.2: MQ-2 Wokwi ppm calibration, no card dispenser, Wokwi-only RF-IN flow, 5-tab Dashboard & barrier sync');
 }
 
+// =========================================================================
+// 9. TÍCH HỢP AI UPLOAD ẢNH TRÊN NHÁNH MỚI (TAB 2 /operations — KHÔNG WEBCAM)
+// =========================================================================
+{
+  const r = createCoreRunner();
+  sendOnlineStatus(r);
+  r.ctx().sessions['CARD_VIP_01'] = { slot_id: 'A1', entry: Date.now() - 15 * 60000, entry_plate: '' };
+  r.ctx().card_pool['CARD_VIP_01'] = 'IN_USE';
+
+  // Gán biển số chiều vào cho xe đang đỗ qua card_id (chọn trên Tab 2) -> phải trả kèm slot_id cho Web 3D
+  const [, evtEntryPlate, , dashAfterEntry] = r.dispatch({
+    topic: 'ai_plate_result',
+    payload: { command: 'SET_PLATE', direction: 'ENTRY', card_id: 'CARD_VIP_01', plate_formatted: '51F-888.01', confidence: 0.96 }
+  });
+  assert.equal(evtEntryPlate.payload.event, 'PLATE_ASSIGNED');
+  assert.equal(evtEntryPlate.payload.slot_id, 'A1', 'PLATE_ASSIGNED phải kèm slot_id để Web 3D đồng bộ biển số nóc xe');
+  assert.equal(r.ctx().sessions['CARD_VIP_01'].entry_plate, '51F-888.01');
+  assert.equal(dashAfterEntry.payload.pending_plates.ENTRY, '', 'Đã gắn trực tiếp vào phiên thì không giữ tồn đọng pending_plates.ENTRY');
+
+  // Xe ra quẹt thẻ -> upload ảnh sai (K10 khóa) -> upload lại ảnh đúng (PLATE_MATCHED mở khóa)
+  r.dispatch({
+    topic: 'hcmus/iot/smartparking/requests',
+    payload: { event: 'CARD_SWIPE_EXIT', command: 'SCAN_NFC', direction: 'EXIT', card_id: 'CARD_VIP_01', turn_id: 'turn-ai-fix-1' }
+  });
+  const [cmdMis, evtMis] = r.dispatch({
+    topic: 'ai_plate_result',
+    payload: { command: 'SET_PLATE', direction: 'EXIT', plate_formatted: '51F-888.02', confidence: 0.94 }
+  });
+  assert.equal(cmdMis.payload.command, 'REJECT_EXIT');
+  assert.equal(evtMis.payload.event, 'PLATE_MISMATCH');
+  assert.equal(r.ctx().pending.plateMismatch, true);
+
+  const [cmdMatch, evtMatch] = r.dispatch({
+    topic: 'ai_plate_result',
+    payload: { command: 'SET_PLATE', direction: 'EXIT', plate_formatted: '51F-888.01', confidence: 0.98 }
+  });
+  assert.equal(cmdMatch, null);
+  assert.equal(evtMatch.payload.event, 'PLATE_MATCHED');
+  assert.equal(r.ctx().pending.plateMismatch, false, 'Upload lại ảnh khớp biển phải tự mở khóa plateMismatch');
+
+  // Kiểm tra giao diện panel_ai_lost & parking_confirm thuần Upload ảnh (không có webcam)
+  const aiPanel = flows.find((n: any) => n.id === 'panel_ai_lost');
+  const confirmPanel = flows.find((n: any) => n.id === 'parking_confirm');
+  assert.ok(aiPanel && aiPanel.format.includes('return_annotated'), 'Tab 2 AI phải yêu cầu ảnh bbox return_annotated');
+  assert.ok(aiPanel.format.includes("onUploadPlateImage($event, 'ENTRY')") && aiPanel.format.includes("onUploadPlateImage($event, 'EXIT')"), 'Phải tách rõ 2 nút Upload Ảnh Vào / Ra');
+  assert.equal(aiPanel.format.includes('getUserMedia'), false, 'Chỉ upload ảnh, không chứa logic webcam getUserMedia');
+  assert.ok(confirmPanel && confirmPanel.format.includes("p.event === 'PLATE_MATCHED'"), 'parking_confirm phải xử lý PLATE_MATCHED để mở lại nút thu phí');
+  console.log('  [OK] AI Upload Integration (Tab 2 /operations): ENTRY/EXIT upload, bbox preview, PLATE_MATCHED unlock, zero webcam');
+}
+
 console.log('PASS: Toàn bộ tính năng V2 theo báo cáo main.pdf đạt chuẩn 100%!');
